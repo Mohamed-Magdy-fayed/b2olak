@@ -8,9 +8,11 @@ import { Screen, ScreenBackHeader } from "@/components/ui/screen";
 import { ItemRowListSkeleton } from "@/components/ui/skeleton";
 import { useTranslation } from "@/lib/i18n";
 import { useTRPC } from "@/lib/trpc";
+import { useScreenBottomPadding } from "@/components/ui/keyboard-insets";
 
 export default function CategoryScreen() {
   const trpc = useTRPC();
+  const bottomPadding = useScreenBottomPadding();
   const { t, locale } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
 
@@ -41,7 +43,7 @@ export default function CategoryScreen() {
   }
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} style={{ paddingBottom: bottomPadding }}>
       <ScreenBackHeader
         title={category ? ((locale === "ar" ? category.nameAr : category.nameEn) ?? "") : " "}
         className="px-4"

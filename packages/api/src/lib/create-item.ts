@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 
-import type { Db } from "@workspace/db/client";
+import type { DbOrTx } from "@workspace/db/client";
 import { ItemAliasesTable } from "@workspace/db/schemas/catalog/item-aliases";
 import { ItemMergeSuggestionsTable } from "@workspace/db/schemas/catalog/item-merge-suggestions";
 import { ItemUnitsTable } from "@workspace/db/schemas/catalog/item-units";
@@ -20,7 +20,7 @@ const CANDIDATE_SIMILARITY = 0.45;
  * their own rate limiting and unit validation; this only does dedup + insert.
  */
 export async function createOrMatchItem(
-  db: Db,
+  db: DbOrTx,
   input: {
     name: string;
     categoryId: string;

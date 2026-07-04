@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, ilike, isNull, lt, ne, or } from "drizzle-orm";
 
+import type { DbOrTx } from "@workspace/db/client";
 import { ItemsTable } from "@workspace/db/schemas/catalog/items";
 import { RecipeIngredientsTable } from "@workspace/db/schemas/recipes/recipe-ingredients";
 import { RecipeMessagesTable } from "@workspace/db/schemas/recipes/recipe-messages";
@@ -133,7 +134,7 @@ async function runGeneration(
  * "unmatched", exactly like today's silent-drop behavior.
  */
 async function autoCreateUnmatchedIngredients(
-  db: Context["db"],
+  db: DbOrTx,
   userId: string,
   generated: GeneratedRecipe,
   mappings: Awaited<ReturnType<typeof runGeneration>>["mappings"],
@@ -176,7 +177,7 @@ async function autoCreateUnmatchedIngredients(
 }
 
 async function insertIngredients(
-  db: Context["db"],
+  db: DbOrTx,
   recipeId: string,
   userId: string,
   generated: GeneratedRecipe,
@@ -352,30 +353,39 @@ export const recipesRouter = createTRPCRouter({
             .map((r) => r.titleEn),
         });
 
-        const [recipe] = await ctx.db
-          .insert(RecipesTable)
-          .values({
-            userId,
-            titleEn: generated.titleEn,
-            titleAr: generated.titleAr,
-            descriptionEn: generated.descriptionEn,
-            descriptionAr: generated.descriptionAr,
-            servings: generated.servings,
-            mealType: input.mealType,
-            stepsEn: generated.stepsEn,
-            stepsAr: generated.stepsAr,
-            prefsSnapshot: {
-              familySize: input.familySize,
-              preferences: input.preferences,
+        const recipe = await ctx.db.transaction(async (tx) => {
+          const [inserted] = await tx
+            .insert(RecipesTable)
+            .values({
+              userId,
+              titleEn: generated.titleEn,
+              titleAr: generated.titleAr,
+              descriptionEn: generated.descriptionEn,
+              descriptionAr: generated.descriptionAr,
+              servings: generated.servings,
               mealType: input.mealType,
-            },
-            createdBy: userId,
-          })
-          .returning();
-        if (!recipe) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+              stepsEn: generated.stepsEn,
+              stepsAr: generated.stepsAr,
+              prefsSnapshot: {
+                familySize: input.familySize,
+                preferences: input.preferences,
+                mealType: input.mealType,
+              },
+              createdBy: userId,
+            })
+            .returning();
+          if (!inserted) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-        await insertIngredients(ctx.db, recipe.id, userId, generated, mappings);
-        await tagSpendWithRecipe(ctx.db, userId, recipe.id);
+          // Everything below must land atomically with the recipe row: a
+          // recipe with no purchasable ingredients is worthless to the
+          // customer, so any failure here rolls the whole insert back
+          // instead of leaving a title-only orphan (see incident where two
+          // failed attempts still showed up in the recipe list).
+          await insertIngredients(tx, inserted.id, userId, generated, mappings);
+          await tagSpendWithRecipe(tx, userId, inserted.id);
+
+          return inserted;
+        });
 
         return recipeDto(ctx.db, recipe);
       } catch (error) {
@@ -445,27 +455,35 @@ export const recipesRouter = createTRPCRouter({
         ],
       });
 
-      const [updated] = await ctx.db
-        .update(RecipesTable)
-        .set({
-          titleEn: generated.titleEn,
-          titleAr: generated.titleAr,
-          descriptionEn: generated.descriptionEn,
-          descriptionAr: generated.descriptionAr,
-          servings: generated.servings,
-          stepsEn: generated.stepsEn,
-          stepsAr: generated.stepsAr,
-          revision: recipe.revision + 1,
-          updatedBy: userId,
-        })
-        .where(eq(RecipesTable.id, recipe.id))
-        .returning();
-      if (!updated) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+      // Replacing the ingredient set must be atomic with the recipe update:
+      // if re-insert fails after the old rows are deleted, we'd otherwise
+      // leave the recipe with a new title/description but zero purchasable
+      // ingredients.
+      const updated = await ctx.db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(RecipesTable)
+          .set({
+            titleEn: generated.titleEn,
+            titleAr: generated.titleAr,
+            descriptionEn: generated.descriptionEn,
+            descriptionAr: generated.descriptionAr,
+            servings: generated.servings,
+            stepsEn: generated.stepsEn,
+            stepsAr: generated.stepsAr,
+            revision: recipe.revision + 1,
+            updatedBy: userId,
+          })
+          .where(eq(RecipesTable.id, recipe.id))
+          .returning();
+        if (!row) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
-      await ctx.db
-        .delete(RecipeIngredientsTable)
-        .where(eq(RecipeIngredientsTable.recipeId, recipe.id));
-      await insertIngredients(ctx.db, recipe.id, userId, generated, mappings);
+        await tx
+          .delete(RecipeIngredientsTable)
+          .where(eq(RecipeIngredientsTable.recipeId, recipe.id));
+        await insertIngredients(tx, recipe.id, userId, generated, mappings);
+
+        return row;
+      });
 
       await ctx.db.insert(RecipeMessagesTable).values({
         recipeId: recipe.id,

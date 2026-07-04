@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 
-import type { Db } from "@workspace/db/client";
+import type { Db, DbOrTx } from "@workspace/db/client";
 import { RecipeCreditEntriesTable } from "@workspace/db/schemas/billing/recipe-credit-entries";
 import {
   UserSubscriptionsTable,
@@ -163,7 +163,7 @@ export async function refundRecipeCredit(
 
 /** Attribute the spend ledger row to the recipe once it exists. */
 export async function tagSpendWithRecipe(
-  db: Db,
+  db: DbOrTx,
   userId: string,
   recipeId: string,
 ): Promise<void> {

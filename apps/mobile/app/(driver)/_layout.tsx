@@ -1,39 +1,18 @@
-import { type ColorValue } from "react-native";
-import { Tabs } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Stack } from "expo-router";
 
 import { AuthGuard } from "@/components/auth-guard";
-import { HIDDEN_TAB_BAR, useTabBarScreenOptions } from "@/components/ui/tab-bar";
-import { useTranslation } from "@/lib/i18n";
 
-function tabIcon(name: keyof typeof Ionicons.glyphMap) {
-  return ({ color, size }: { color: ColorValue; size: number }) => (
-    <Ionicons name={name} color={color} size={size} />
-  );
-}
-
+/**
+ * `(tabs)` holds the actual bottom-tab navigator; `orders/[id]` and
+ * `chat/[orderId]` are real Stack screens pushed on top of it. Because
+ * they're Stack children — not sibling tabs — the tab bar disappears
+ * automatically while they're open, and `router.back()` correctly returns
+ * to whichever tab was active, not the home tab.
+ */
 export default function DriverLayout() {
-  const { t } = useTranslation();
-  const screenOptions = useTabBarScreenOptions();
-
   return (
     <AuthGuard>
-      <Tabs screenOptions={screenOptions}>
-        <Tabs.Screen
-          name="index"
-          options={{ title: t("driver.tabOrders"), tabBarIcon: tabIcon("cube-outline") }}
-        />
-        <Tabs.Screen
-          name="history"
-          options={{ title: t("driver.tabHistory"), tabBarIcon: tabIcon("receipt-outline") }}
-        />
-        <Tabs.Screen
-          name="account"
-          options={{ title: t("driver.tabAccount"), tabBarIcon: tabIcon("person-outline") }}
-        />
-        <Tabs.Screen name="orders/[id]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-        <Tabs.Screen name="chat/[orderId]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      </Tabs>
+      <Stack screenOptions={{ headerShown: false }} />
     </AuthGuard>
   );
 }

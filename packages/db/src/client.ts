@@ -46,3 +46,9 @@ export const db: Database = new Proxy({} as Database, {
 });
 
 export type Db = Database;
+
+/** A transaction handle (as passed to `db.transaction(async (tx) => ...)`). */
+export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** Accepts either the top-level db or a transaction — for helpers callable from both. */
+export type DbOrTx = Db | Tx;

@@ -23,11 +23,6 @@ export function useTabBarHeight(): number {
   return TAB_BAR_CONTENT_HEIGHT + TAB_BAR_GAP + insets.bottom
 }
 
-// Full-screen pushed detail views hide the tab bar entirely. `href: null` only
-// removes a screen's tab *button* — the bar stays mounted behind the screen and
-// peeks out below pinned footers unless it's display:none.
-export const HIDDEN_TAB_BAR = { display: "none" } as const
-
 /**
  * Shared tab-bar options for both role layouts (customer + driver), so the
  * bottom edge behaves identically everywhere. The bar stays visible while the

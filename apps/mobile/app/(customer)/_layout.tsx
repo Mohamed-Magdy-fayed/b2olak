@@ -1,64 +1,13 @@
-import { type ColorValue } from "react-native";
-import { Tabs } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Stack } from "expo-router";
 
-import { HIDDEN_TAB_BAR, useTabBarScreenOptions } from "@/components/ui/tab-bar";
-import { useTranslation } from "@/lib/i18n";
-import { useCart } from "@/lib/cart-store";
-
-function tabIcon(name: keyof typeof Ionicons.glyphMap) {
-  return ({ color, size }: { color: ColorValue; size: number }) => (
-    <Ionicons name={name} color={color} size={size} />
-  );
-}
-
+/**
+ * `(tabs)` holds the actual bottom-tab navigator; every other route here
+ * (recipes/[id], orders/[id], chat/[orderId], checkout, addresses,
+ * subscription, terms, privacy, category/[id]) is a real Stack screen pushed
+ * on top of it. Because they're Stack children — not sibling tabs — the tab
+ * bar disappears automatically while they're open, and `router.back()`
+ * correctly returns to whichever tab was active, not the home tab.
+ */
 export default function CustomerLayout() {
-  const { t } = useTranslation();
-  const cartCount = useCart((s) => s.lines.length);
-  const screenOptions = useTabBarScreenOptions();
-
-  return (
-    <Tabs screenOptions={screenOptions}>
-      <Tabs.Screen
-        name="index"
-        options={{ title: t("shop.tabHome"), tabBarIcon: tabIcon("home-outline") }}
-      />
-      <Tabs.Screen
-        name="search"
-        options={{ title: t("shop.tabSearch"), tabBarIcon: tabIcon("search-outline") }}
-      />
-      <Tabs.Screen
-        name="recipes/index"
-        options={{
-          title: t("recipes.tabTitle"),
-          tabBarIcon: tabIcon("restaurant-outline"),
-        }}
-      />
-      <Tabs.Screen
-        name="cart"
-        options={{
-          title: t("shop.tabCart"),
-          tabBarBadge: cartCount > 0 ? cartCount : undefined,
-          tabBarIcon: tabIcon("bag-handle-outline"),
-        }}
-      />
-      <Tabs.Screen
-        name="orders/index"
-        options={{ title: t("shop.tabOrders"), tabBarIcon: tabIcon("receipt-outline") }}
-      />
-      <Tabs.Screen
-        name="account"
-        options={{ title: t("shop.tabAccount"), tabBarIcon: tabIcon("person-outline") }}
-      />
-      <Tabs.Screen name="category/[id]" options={{ href: null }} />
-      <Tabs.Screen name="recipes/[id]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="subscription" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="orders/[id]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="chat/[orderId]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="checkout" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="addresses" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="terms" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-      <Tabs.Screen name="privacy" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
-    </Tabs>
-  );
+  return <Stack screenOptions={{ headerShown: false }} />;
 }

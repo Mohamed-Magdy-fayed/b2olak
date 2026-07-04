@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import type { Db } from "@workspace/db/client";
+import type { Db, DbOrTx } from "@workspace/db/client";
 import { CategoriesTable } from "@workspace/db/schemas/catalog/categories";
 import { UnitsTable } from "@workspace/db/schemas/catalog/units";
 import { ProviderConfigTable } from "@workspace/db/schemas/system/provider-config";
@@ -53,7 +53,7 @@ export async function getPaymentsEnabled(db: Db): Promise<boolean> {
 }
 
 /** Fallback category for AI-created recipe ingredients — admin re-categorizes via the review queue. */
-export async function getUncategorizedCategoryId(db: Db): Promise<string> {
+export async function getUncategorizedCategoryId(db: DbOrTx): Promise<string> {
   const row = await db.query.CategoriesTable.findFirst({
     where: eq(CategoriesTable.slug, "uncategorized"),
     columns: { id: true },
@@ -63,7 +63,7 @@ export async function getUncategorizedCategoryId(db: Db): Promise<string> {
 }
 
 /** Fallback unit for AI-created recipe ingredients — admin corrects units via the catalog UI. */
-export async function getDefaultUnitId(db: Db): Promise<string> {
+export async function getDefaultUnitId(db: DbOrTx): Promise<string> {
   const row = await db.query.UnitsTable.findFirst({
     where: and(
       eq(UnitsTable.code, "piece"),
