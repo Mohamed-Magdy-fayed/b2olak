@@ -32,6 +32,7 @@ export default function DriverLayout() {
           options={{ title: t("driver.tabAccount"), tabBarIcon: tabIcon("person-outline") }}
         />
         <Tabs.Screen name="orders/[id]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
+        <Tabs.Screen name="chat/[orderId]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
       </Tabs>
     </AuthGuard>
   );

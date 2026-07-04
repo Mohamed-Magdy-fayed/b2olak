@@ -355,6 +355,68 @@ function WhatsappForm({
   );
 }
 
+// ── Payments kill-switch ────────────────────────────────────────────────────
+function PaymentsSettingsForm({
+  initial,
+  onSaved,
+}: {
+  initial: { paymentsEnabled: boolean };
+  onSaved: () => void;
+}) {
+  const { t } = useTranslation();
+  const trpc = useTRPC();
+
+  const update = useMutation(
+    trpc.admin.settings.updatePayments.mutationOptions({
+      onSuccess: () => {
+        onSaved();
+        toast.success(String(t("admin.settings.saved")));
+      },
+    }),
+  );
+
+  const form = useAppForm({
+    defaultValues: {
+      paymentsEnabled: initial.paymentsEnabled,
+    },
+    onSubmit: async ({ value }) => {
+      await update.mutateAsync(value);
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{String(t("admin.settings.paymentsTitle"))}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void form.handleSubmit();
+          }}
+          className="space-y-4"
+        >
+          <form.AppField name="paymentsEnabled">
+            {(field) => (
+              <field.BooleanField
+                label={String(t("admin.settings.paymentsEnabled"))}
+                description={String(t("admin.settings.paymentsEnabledHint"))}
+              />
+            )}
+          </form.AppField>
+
+          <div className="flex justify-end pt-2">
+            <Button type="submit" disabled={update.isPending}>
+              {String(t("common.save"))}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function AdminSettingsPage() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -368,6 +430,9 @@ export default function AdminSettingsPage() {
 
   const waOptions = trpc.admin.settings.getWhatsapp.queryOptions();
   const { data: waData } = useQuery(waOptions);
+
+  const paymentsOptions = trpc.admin.settings.getPayments.queryOptions();
+  const { data: paymentsData } = useQuery(paymentsOptions);
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
@@ -412,6 +477,18 @@ export default function AdminSettingsPage() {
           twilioConfigured={waData.credentials.twilio.configured ?? false}
           onSaved={() =>
             void queryClient.invalidateQueries({ queryKey: waOptions.queryKey })
+          }
+        />
+      )}
+
+      {paymentsData && (
+        <PaymentsSettingsForm
+          key={String(paymentsData.paymentsEnabled)}
+          initial={{ paymentsEnabled: paymentsData.paymentsEnabled }}
+          onSaved={() =>
+            void queryClient.invalidateQueries({
+              queryKey: paymentsOptions.queryKey,
+            })
           }
         />
       )}

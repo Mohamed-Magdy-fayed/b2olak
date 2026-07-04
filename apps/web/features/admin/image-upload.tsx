@@ -2,9 +2,15 @@
 
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { ImageUpIcon, Loader2Icon, UploadCloudIcon } from "lucide-react";
 
 import { useTranslation } from "@workspace/i18n/react";
-import { Button } from "@workspace/ui/components/button";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@workspace/ui/components/input-group";
 
 import { useTRPC } from "@/lib/trpc/client";
 
@@ -51,17 +57,44 @@ export function ImageUpload({
   }
 
   return (
-    <div className="flex items-center gap-3">
-      {value ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={value}
-          alt=""
-          className="size-12 rounded-md border object-cover"
+    <div className="flex flex-col gap-1">
+      <InputGroup>
+        <InputGroupAddon>
+          {upload.isPending ? (
+            <Loader2Icon className="animate-spin" />
+          ) : value ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={value}
+              alt=""
+              aria-hidden
+              className="size-5 rounded-full object-cover"
+            />
+          ) : (
+            <ImageUpIcon />
+          )}
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-invalid={!!error}
+          autoComplete="off"
+          disabled={upload.isPending}
+          onChange={(e) => onChange(e.target.value ? e.target.value : null)}
+          placeholder={
+            upload.isPending
+              ? t("admin.common.uploading")
+              : t("admin.common.image")
+          }
+          value={value ?? ""}
         />
-      ) : (
-        <div className="bg-muted size-12 rounded-md border" />
-      )}
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            disabled={upload.isPending}
+            onClick={() => inputRef.current?.click()}
+          >
+            <UploadCloudIcon />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
       <input
         ref={inputRef}
         type="file"
@@ -73,25 +106,6 @@ export function ImageUpload({
           e.target.value = "";
         }}
       />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={upload.isPending}
-        onClick={() => inputRef.current?.click()}
-      >
-        {upload.isPending ? t("admin.common.uploading") : t("admin.common.image")}
-      </Button>
-      {value ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => onChange(null)}
-        >
-          ✕
-        </Button>
-      ) : null}
       {error ? <span className="text-destructive text-xs">{error}</span> : null}
     </div>
   );

@@ -13,6 +13,12 @@ export const markDeliveredSchema = z.object({
   amountCollected: z.number().positive().max(100_000),
 });
 
+/** Driver-gated one-time customer edit window on a flagged (unavailable) line. */
+export const setEditAllowedSchema = z.object({
+  orderId: z.uuid(),
+  allowed: z.boolean(),
+});
+
 /** Admin settlement — cash a driver handed over, credited against their balance. */
 export const settleDriverSchema = z.object({
   driverUserId: z.uuid(),

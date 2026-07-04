@@ -1,30 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import * as Haptics from "expo-haptics";
-
-import {
-  clampQty,
-  defaultQtyForKind,
-  formatQty,
-  isMoneyKind,
-  presetsForKind,
-  stepForKind,
-  type UnitKind,
-} from "@workspace/validators/units";
-
-import { AppBottomSheet, SheetScrollView } from "@/components/ui/bottom-sheet";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  cartLineFromItem,
-  defaultUnitOf,
-  useCart,
-  type CartUnit,
-  type CatalogItemForCart,
-} from "@/lib/cart-store";
+import { AppBottomSheet } from "@/components/ui/bottom-sheet";
+import type { CatalogItemForCart } from "@/lib/cart-store";
 import { useTranslation } from "@/lib/i18n";
-import { itemDisplayName, unitAvgPriceHint } from "./item-utils";
+import { itemDisplayName } from "./item-utils";
+import { QuantityUnitPicker } from "./quantity-unit-picker";
 
 type Props = {
   item: CatalogItemForCart;
@@ -35,16 +13,22 @@ type Props = {
   initialQty?: number;
   /** Seed the per-item note (edit mode) so it survives a re-open. */
   initialNote?: string;
+  /**
+   * When provided, called instead of writing to the global cart — lets a
+   * caller (e.g. order editing) drive the picker without touching `useCart`.
+   */
+  onConfirm?: (unitId: string, qty: number, note: string) => void;
+  /** When provided, renders a destructive "remove from order" footer action. */
+  onRemove?: () => void;
+  /** Confirm-button wording — "order" when `onConfirm` targets an order line, not the cart. */
+  target?: "cart" | "order";
 };
-
-function unitName(u: CartUnit | undefined, locale: string): string {
-  return u ? (locale === "ar" ? u.nameAr : u.nameEn) : "";
-}
 
 /**
  * Bottom-sheet quantity + unit picker — the single entry point for putting an
- * item in the cart. Offers a kind-aware quantity ladder (weight fractions,
- * money amounts, whole counts) plus the customer's recently-used amounts.
+ * item in the cart (or, via `onConfirm`, updating an existing order line).
+ * Thin `AppBottomSheet` wrapper around `QuantityUnitPicker`, which owns all
+ * the field state and the footer.
  */
 export function QuantityUnitSheet({
   item,
@@ -53,71 +37,11 @@ export function QuantityUnitSheet({
   initialUnitId,
   initialQty,
   initialNote,
+  onConfirm,
+  onRemove,
+  target,
 }: Props) {
   const { t, locale } = useTranslation();
-  const add = useCart((s) => s.add);
-  const setLineNote = useCart((s) => s.setNote);
-  const rememberQty = useCart((s) => s.rememberQty);
-  const recentQty = useCart((s) => s.recentQty);
-
-  const [unitId, setUnitId] = useState("");
-  const [qty, setQty] = useState(1);
-  const [inputText, setInputText] = useState("");
-  const [note, setNote] = useState("");
-
-  const selectedUnit = item.units.find((u) => u.id === unitId);
-  const kind: UnitKind = selectedUnit?.kind ?? "count";
-
-  // (Re)seed the sheet whenever it opens for a target.
-  useEffect(() => {
-    if (!visible) return;
-    const start =
-      item.units.find((u) => u.id === initialUnitId) ?? defaultUnitOf(item);
-    const startQty = initialQty ?? (start ? defaultQtyForKind(start.kind) : 1);
-    setUnitId(start?.id ?? "");
-    setQty(startQty);
-    setInputText(String(startQty));
-    setNote(initialNote ?? "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, item.id, initialUnitId, initialQty, initialNote]);
-
-  const presets = useMemo(() => {
-    if (!selectedUnit) return [] as number[];
-    const recent = recentQty[selectedUnit.code] ?? [];
-    return [...new Set([...presetsForKind(kind), ...recent])];
-  }, [selectedUnit, kind, recentQty]);
-
-  const applyQty = (next: number) => {
-    const clamped = clampQty(next, kind);
-    setQty(clamped);
-    setInputText(String(clamped));
-  };
-
-  const onPickUnit = (u: CartUnit) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (u.id === unitId) return;
-    setUnitId(u.id);
-    // Reset to the new kind's default so we never carry e.g. 0.5 over to EGP.
-    const def = defaultQtyForKind(u.kind);
-    setQty(def);
-    setInputText(String(def));
-  };
-
-  const summary = isMoneyKind(kind)
-    ? t("shop.egpWorth", { amount: qty })
-    : `${formatQty(qty, kind)} ${unitName(selectedUnit, locale)}`;
-
-  const avgPriceHint = unitAvgPriceHint(selectedUnit);
-
-  const onConfirm = () => {
-    if (!selectedUnit) return;
-    add(cartLineFromItem(item, selectedUnit.id), qty);
-    setLineNote(item.id, note.trim());
-    rememberQty(selectedUnit.code, qty);
-    onClose();
-  };
-
-  const editing = initialQty != null;
 
   return (
     <AppBottomSheet
@@ -125,134 +49,18 @@ export function QuantityUnitSheet({
       onClose={onClose}
       title={itemDisplayName(item, locale)}
       subtitle={t("shop.pickerTitle")}
-      footer={
-        <>
-          <Pressable
-            accessibilityRole="button"
-            disabled={!selectedUnit}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onConfirm();
-            }}
-            className="min-h-14 flex-row items-center justify-center rounded-2xl bg-primary px-6 py-3 text-primary-foreground active:opacity-90"
-          >
-            {!selectedUnit ? (
-              <ActivityIndicator size="small" color={"#0E0E10"} />
-            ) : (
-              <Text>{`${editing ? t("shop.pickerUpdate") : t("shop.addToCart")} · ${summary}`}</Text>
-            )}
-          </Pressable>
-          <Button variant="ghost" label={t("common.cancel")} onPress={onClose} />
-        </>
-      }
+      footer={null}
     >
-      <SheetScrollView>
-        {/* Unit picker */}
-        {item.units.length > 1 ? (
-          <View className="gap-2">
-            <Text className="font-medium text-foreground">{t("shop.pickerUnit")}</Text>
-            <View className="flex-row flex-wrap gap-2">
-              {item.units.map((u) => {
-                const active = u.id === unitId;
-                return (
-                  <Pressable
-                    key={u.id}
-                    onPress={() => onPickUnit(u)}
-                    className={`rounded-full border px-3 py-1.5 ${active ? "border-primary bg-primary/10" : "border-border bg-elevated"
-                      }`}
-                  >
-                    <Text className={active ? "font-semibold text-primary" : "text-foreground"}>
-                      {unitName(u, locale)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
-
-        {/* Quantity presets */}
-        <View className="gap-2">
-          <View className="flex-row items-center justify-between">
-            <Text className="font-medium text-foreground">{t("shop.pickerQuantity")}</Text>
-            {avgPriceHint ? (
-              <Text className="text-xs text-muted-foreground">
-                {t("shop.avgPrice", { price: avgPriceHint })}
-              </Text>
-            ) : null}
-          </View>
-          <View className="flex-row flex-wrap gap-2">
-            {presets.map((p) => {
-              const active = p === qty;
-              const label = isMoneyKind(kind)
-                ? t("shop.egpWorth", { amount: p })
-                : formatQty(p, kind);
-              return (
-                <Pressable
-                  key={p}
-                  onPress={() => {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    applyQty(p);
-                  }}
-                  className={`rounded-full border px-3 py-1.5 ${active ? "border-primary bg-primary/10" : "border-border bg-elevated"
-                    }`}
-                >
-                  <Text className={active ? "font-semibold text-primary" : "text-foreground"}>
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Stepper + custom amount */}
-        <View className="flex-row items-center gap-3">
-          <Pressable
-            className="size-11 items-center justify-center rounded-full bg-elevated active:opacity-70"
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              applyQty(qty - stepForKind(kind));
-            }}
-          >
-            <Ionicons name="remove" size={20} color="#9B968C" />
-          </Pressable>
-          <Input
-            className="flex-1"
-            multiline
-            style={{ textAlign: "center", textAlignVertical: "center", direction: "ltr", writingDirection: "ltr" }}
-            keyboardType={kind === "weight" ? "decimal-pad" : "number-pad"}
-            value={inputText}
-            onChangeText={(text) => {
-              setInputText(text);
-              const parsed = Number(text);
-              if (Number.isFinite(parsed) && parsed > 0) setQty(parsed);
-            }}
-            onBlur={() => applyQty(qty)}
-            placeholder={t("shop.pickerCustom")}
-          />
-          <Pressable
-            className="size-11 items-center justify-center rounded-full bg-primary active:opacity-70"
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              applyQty(qty + stepForKind(kind));
-            }}
-          >
-            <Ionicons name="add" size={20} color="#0E0E10" />
-          </Pressable>
-        </View>
-
-        {/* Per-item note for the driver (e.g. brand, ripeness). */}
-        <View className="gap-2">
-          <Text className="font-medium text-foreground">{t("shop.itemNote")}</Text>
-          <Input
-            value={note}
-            onChangeText={setNote}
-            multiline
-            placeholder={t("shop.itemNote")}
-          />
-        </View>
-      </SheetScrollView>
+      <QuantityUnitPicker
+        item={item}
+        initialUnitId={initialUnitId}
+        initialQty={initialQty}
+        initialNote={initialNote}
+        onConfirm={onConfirm}
+        onRemove={onRemove}
+        onClose={onClose}
+        target={target}
+      />
     </AppBottomSheet>
   );
 }

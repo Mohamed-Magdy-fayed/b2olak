@@ -2,7 +2,9 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import type { Row } from "@tanstack/react-table";
-import { CheckIcon, MoreHorizontalIcon } from "lucide-react";
+import { CheckIcon, MoreHorizontalIcon, SparklesIcon } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -20,11 +22,19 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import { Field, FieldLabel } from "@workspace/ui/components/field";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@workspace/ui/components/input-group";
 import { Label } from "@workspace/ui/components/label";
 import { useTranslation } from "@workspace/i18n/react";
 
 import { ImageUpload } from "@/features/admin/image-upload";
 import { useAppForm } from "@/components/forms/hooks";
+import { FormBase } from "@/components/forms/form-base";
+import { useTRPC } from "@/lib/trpc/client";
 import {
   DataTableColumnHeader,
   createEntityActionsColumn,
@@ -56,6 +66,8 @@ export type ItemRow = {
   imageUrl: string | null;
   createdAt: Date;
   category: { id: string; nameEn: string; nameAr: string };
+  aiSuggestedCategoryId: string | null;
+  aiSuggestedUnitId: string | null;
 };
 
 export type ItemFormState = {
@@ -66,6 +78,8 @@ export type ItemFormState = {
   unitIds: string[];
   defaultUnitId: string;
   imageUrl: string | null;
+  aiSuggestedCategoryId?: string | null;
+  aiSuggestedUnitId?: string | null;
 };
 
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -88,6 +102,7 @@ export function UnitsPicker({
   onChange,
   locale,
   t,
+  aiSuggestedUnitId,
 }: {
   units: UnitOption[];
   unitIds: string[];
@@ -95,6 +110,7 @@ export function UnitsPicker({
   onChange: (unitIds: string[], defaultUnitId: string) => void;
   locale: string;
   t: Translate;
+  aiSuggestedUnitId?: string | null;
 }) {
   const toggle = (id: string) => {
     const has = unitIds.includes(id);
@@ -132,7 +148,14 @@ export function UnitsPicker({
                 >
                   {selected ? <CheckIcon className="size-3" /> : null}
                 </span>
-                <span>{name}</span>
+                <span className="flex items-center gap-1">
+                  {name}
+                  {u.id === aiSuggestedUnitId ? (
+                    <span title={String(t("admin.common.aiSuggested"))}>
+                      <SparklesIcon className="size-3 text-primary" />
+                    </span>
+                  ) : null}
+                </span>
               </button>
               {selected ? (
                 isDefault ? (
@@ -157,7 +180,10 @@ export function UnitsPicker({
   );
 }
 
-export type ItemFormValues = Omit<ItemFormState, "id">;
+export type ItemFormValues = Omit<
+  ItemFormState,
+  "id" | "aiSuggestedCategoryId" | "aiSuggestedUnitId"
+>;
 
 /**
  * Shared add/edit item form, built on the design-system `useAppForm`.
@@ -172,6 +198,8 @@ export function ItemFormBody({
   onClose,
   onSubmit,
   isSubmitting,
+  aiSuggestedCategoryId,
+  aiSuggestedUnitId,
 }: {
   title: string;
   initial: ItemFormValues;
@@ -181,12 +209,32 @@ export function ItemFormBody({
   onClose: () => void;
   onSubmit: (values: ItemFormValues) => void;
   isSubmitting: boolean;
+  /** AI's category/unit suggestion for this item (dedup pipeline) — null for a
+   * not-yet-created item, badged next to the matching option when present. */
+  aiSuggestedCategoryId?: string | null;
+  aiSuggestedUnitId?: string | null;
 }) {
   const { t } = useTranslation();
+  const trpc = useTRPC();
+  const generateName = useMutation(
+    trpc.admin.review.generateName.mutationOptions({
+      onError: () => toast.error(String(t("admin.common.generateNameFailed"))),
+    }),
+  );
 
   const categoryOptions = categories.map((c) => ({
     value: c.id,
-    label: locale === "ar" ? c.nameAr : c.nameEn,
+    label:
+      c.id === aiSuggestedCategoryId ? (
+        <span className="flex items-center gap-1">
+          {locale === "ar" ? c.nameAr : c.nameEn}
+          <span title={String(t("admin.common.aiSuggested"))}>
+            <SparklesIcon className="size-3 text-primary" />
+          </span>
+        </span>
+      ) : (
+        locale === "ar" ? c.nameAr : c.nameEn
+      ),
   }));
 
   const form = useAppForm({
@@ -217,15 +265,101 @@ export function ItemFormBody({
       <div className="flex flex-col gap-4 py-2">
         <form.AppField name="nameAr">
           {(field) => (
-            <field.StringField label={String(t("admin.items.nameAr"))} />
+            <FormBase label={String(t("admin.items.nameAr"))}>
+              <InputGroup>
+                <InputGroupInput
+                  id={field.name}
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+                <form.Subscribe
+                  selector={(s) => ({
+                    nameEn: s.values.nameEn,
+                    categoryId: s.values.categoryId,
+                  })}
+                >
+                  {({ nameEn, categoryId }) =>
+                    !field.state.value && nameEn ? (
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          disabled={generateName.isPending}
+                          title={String(t("admin.common.generateName"))}
+                          aria-label={String(t("admin.common.generateName"))}
+                          onClick={() =>
+                            generateName.mutate(
+                              {
+                                knownName: nameEn,
+                                knownLocale: "en",
+                                categoryNameEn: categories.find(
+                                  (c) => c.id === categoryId,
+                                )?.nameEn,
+                              },
+                              {
+                                onSuccess: (data) =>
+                                  field.handleChange(data.name),
+                              },
+                            )
+                          }
+                        >
+                          <SparklesIcon />
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    ) : null
+                  }
+                </form.Subscribe>
+              </InputGroup>
+            </FormBase>
           )}
         </form.AppField>
         <form.AppField name="nameEn">
           {(field) => (
-            <field.StringField
-              label={String(t("admin.items.nameEn"))}
-              className="text-start"
-            />
+            <FormBase label={String(t("admin.items.nameEn"))}>
+              <InputGroup>
+                <InputGroupInput
+                  id={field.name}
+                  className="text-start"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+                <form.Subscribe
+                  selector={(s) => ({
+                    nameAr: s.values.nameAr,
+                    categoryId: s.values.categoryId,
+                  })}
+                >
+                  {({ nameAr, categoryId }) =>
+                    !field.state.value && nameAr ? (
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          disabled={generateName.isPending}
+                          title={String(t("admin.common.generateName"))}
+                          aria-label={String(t("admin.common.generateName"))}
+                          onClick={() =>
+                            generateName.mutate(
+                              {
+                                knownName: nameAr,
+                                knownLocale: "ar",
+                                categoryNameEn: categories.find(
+                                  (c) => c.id === categoryId,
+                                )?.nameEn,
+                              },
+                              {
+                                onSuccess: (data) =>
+                                  field.handleChange(data.name),
+                              },
+                            )
+                          }
+                        >
+                          <SparklesIcon />
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    ) : null
+                  }
+                </form.Subscribe>
+              </InputGroup>
+            </FormBase>
           )}
         </form.AppField>
         <form.AppField name="categoryId">
@@ -253,6 +387,7 @@ export function ItemFormBody({
               }}
               locale={locale}
               t={t}
+              aiSuggestedUnitId={aiSuggestedUnitId}
             />
           )}
         </form.Subscribe>
@@ -345,6 +480,8 @@ function ItemRowActions({
                   links[0]?.unitId ??
                   "",
                 imageUrl: item.imageUrl,
+                aiSuggestedCategoryId: item.aiSuggestedCategoryId,
+                aiSuggestedUnitId: item.aiSuggestedUnitId,
               });
             }}
           >
@@ -379,6 +516,8 @@ function ItemRowActions({
               onClose={() => setEditForm(null)}
               onSubmit={onFormSubmit}
               isSubmitting={isSubmitting}
+              aiSuggestedCategoryId={editForm.aiSuggestedCategoryId}
+              aiSuggestedUnitId={editForm.aiSuggestedUnitId}
             />
           ) : null}
         </DialogContent>

@@ -74,6 +74,7 @@ export default function CheckoutScreen() {
   const signedIn = useSignedIn()
   const lines = useCart((s) => s.lines)
   const clear = useCart((s) => s.clear)
+  const recipeRef = useCart((s) => s.recipeRef)
 
   const [addressId, setAddressId] = useState<string | null>(null)
   const [addingAddress, setAddingAddress] = useState(false)
@@ -96,20 +97,37 @@ export default function CheckoutScreen() {
     enabled: signedIn === true,
   })
   const { data: fee } = useQuery(trpc.catalog.deliveryFee.queryOptions())
+  const { data: me } = useQuery({
+    ...trpc.auth.me.queryOptions(),
+    enabled: signedIn === true,
+  })
 
   const selected =
     addressId ?? addresses?.find((a) => a.isDefault)?.id ?? addresses?.[0]?.id
 
+  const markOrdered = useMutation(trpc.recipes.markOrdered.mutationOptions())
+
   const place = useMutation(
     trpc.orders.place.mutationOptions({
       onSuccess: (data) => {
+        // Link the order back to the recipe it came from (best-effort).
+        if (recipeRef) {
+          markOrdered.mutate({ recipeId: recipeRef, orderId: data.orderId })
+        }
         clear()
         setNote("")
         // Warm the detail screen's cache so it paints instantly on navigation.
         void queryClient.prefetchQuery(
           trpc.orders.byId.queryOptions({ orderId: data.orderId })
         )
-        appAlert(t("shop.orderPlaced"), t("shop.orderPlacedMessage"))
+        appAlert(
+          t("shop.orderPlaced"),
+          t(
+            me?.notificationChannel === "push"
+              ? "shop.orderPlacedMessagePush"
+              : "shop.orderPlacedMessageWhatsapp"
+          )
+        )
         router.replace(`/(customer)/orders/${data.orderId}`)
       },
       onError: (err) => {

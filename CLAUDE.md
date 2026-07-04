@@ -72,7 +72,12 @@ Scope to one app for speed: `npm run typecheck --workspace apps/web`.
    `adminProcedure` (role-guarded). Validate every input with Zod from
    `packages/validators`.
 8. **Async → Inngest.** Anything not needed for the immediate response is offloaded to an
-   Inngest job. **Claude (Haiku) is called server-side only**, from jobs — never client-side.
+   Inngest job. **AI calls are always server-side, never client-side.** Latency-tolerant
+   work (e.g. dedup/translation) runs inside an Inngest job; latency-sensitive, user-facing
+   AI features (e.g. AI search) may instead stream a response directly from a server
+   route/procedure — the call to the AI provider itself must still never happen in
+   client-bundle code. Current provider: Gemini via TanStack AI
+   (`packages/integrations/src/ai/gemini.ts`).
 9. **Build gate.** `typecheck && build` (plus `test` when touching `packages/validators`)
    must pass after every substantive change. → use **`/gate`**.
 10. **Use the design system, not raw markup.** Headings = the Typography components (web

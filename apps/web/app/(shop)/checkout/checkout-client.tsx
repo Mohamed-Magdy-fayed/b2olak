@@ -30,13 +30,7 @@ import {
 import { Textarea } from "@workspace/ui/components/textarea";
 import { Label } from "@workspace/ui/components/label";
 import { Skeleton } from "@workspace/ui/components/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
+import { SimpleSelect } from "@workspace/ui/components/select";
 
 function trpcErrorMessage(error: unknown, t: (k: string) => string): string {
   if (error instanceof TRPCClientError) {
@@ -119,21 +113,15 @@ export function CheckoutClient() {
                 {line.units.length > 1 ? (
                   <div className="flex items-center gap-1 text-muted-foreground">
                     <span>{qtyPrefix}</span>
-                    <Select
+                    <SimpleSelect
+                      className="h-7 w-auto gap-1 px-2 py-0 text-xs"
                       value={line.unitId}
-                      onValueChange={(v) => v && setUnit(line.itemId, v)}
-                    >
-                      <SelectTrigger className="h-7 w-auto gap-1 px-2 py-0 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {line.units.map((u) => (
-                          <SelectItem key={u.id} value={u.id}>
-                            {locale === "ar" ? u.nameAr : u.nameEn}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      onValueChange={(v) => setUnit(line.itemId, v)}
+                      options={line.units.map((u) => ({
+                        value: u.id,
+                        label: locale === "ar" ? u.nameAr : u.nameEn,
+                      }))}
+                    />
                   </div>
                 ) : (
                   <span className="text-muted-foreground">

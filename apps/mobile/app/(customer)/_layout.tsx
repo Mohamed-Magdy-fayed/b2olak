@@ -28,6 +28,13 @@ export default function CustomerLayout() {
         options={{ title: t("shop.tabSearch"), tabBarIcon: tabIcon("search-outline") }}
       />
       <Tabs.Screen
+        name="recipes/index"
+        options={{
+          title: t("recipes.tabTitle"),
+          tabBarIcon: tabIcon("restaurant-outline"),
+        }}
+      />
+      <Tabs.Screen
         name="cart"
         options={{
           title: t("shop.tabCart"),
@@ -44,7 +51,10 @@ export default function CustomerLayout() {
         options={{ title: t("shop.tabAccount"), tabBarIcon: tabIcon("person-outline") }}
       />
       <Tabs.Screen name="category/[id]" options={{ href: null }} />
+      <Tabs.Screen name="recipes/[id]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
+      <Tabs.Screen name="subscription" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
       <Tabs.Screen name="orders/[id]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
+      <Tabs.Screen name="chat/[orderId]" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
       <Tabs.Screen name="checkout" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
       <Tabs.Screen name="addresses" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />
       <Tabs.Screen name="terms" options={{ href: null, tabBarStyle: HIDDEN_TAB_BAR }} />

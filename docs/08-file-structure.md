@@ -148,7 +148,7 @@ ba2olak/
 │   │       ├── redis.ts                        # Upstash client + cache helpers
 │   │       ├── firebase/{admin.ts,storage.ts}  # P4 (ported)
 │   │       ├── whatsapp/{wapilot.ts,templates.ts}  # P3/P9 (ported + bilingual templates)
-│   │       ├── ai/claude.ts                    # P7 — Haiku dedup call
+│   │       ├── ai/gemini.ts                    # P7 — Gemini dedup call (via TanStack AI)
 │   │       └── inngest/{client.ts, functions/{item-created.ts, order-events.ts, index.ts}}  # P7/P9
 │   │
 │   ├── ui/ (existing)                          # shadcn web components — extended, not restructured

@@ -106,6 +106,34 @@
       "when": 1782933639561,
       "tag": "0014_magical_banshee",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1783064625224,
+      "tag": "0015_kind_baron_strucker",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1783071764398,
+      "tag": "0016_blue_skrulls",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1783084310916,
+      "tag": "0017_keen_sir_ram",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1783105974367,
+      "tag": "0018_smart_boom_boom",
+      "breakpoints": true
     }
   ]
 }

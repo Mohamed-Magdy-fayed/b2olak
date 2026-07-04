@@ -43,6 +43,9 @@ type CartState = {
   lines: CartLine[];
   /** Recently chosen quantities, keyed by unit `code` (most-recent-first). */
   recentQty: Record<string, number[]>;
+  /** Recipe whose ingredients were last added — checkout links the order to it. */
+  recipeRef: string | null;
+  setRecipeRef: (recipeId: string | null) => void;
   /** Add (or replace) a line with the unit + quantity chosen in the picker. */
   add: (line: Omit<CartLine, "qty">, qty: number) => void;
   setQty: (itemId: string, qty: number) => void;
@@ -58,6 +61,8 @@ export const useCart = create<CartState>()(
     (set) => ({
       lines: [],
       recentQty: {},
+      recipeRef: null,
+      setRecipeRef: (recipeId) => set({ recipeRef: recipeId }),
       add: (line, qty) =>
         set((state) => {
           const exists = state.lines.some((l) => l.itemId === line.itemId);
@@ -105,7 +110,7 @@ export const useCart = create<CartState>()(
         set((state) => ({
           lines: state.lines.filter((l) => l.itemId !== itemId),
         })),
-      clear: () => set({ lines: [] }),
+      clear: () => set({ lines: [], recipeRef: null }),
     }),
     {
       name: "ba2olak-cart",

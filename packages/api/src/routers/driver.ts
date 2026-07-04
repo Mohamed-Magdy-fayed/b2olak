@@ -8,7 +8,7 @@ import { UsersTable } from "@workspace/db/schemas/auth/users";
 import { CustomerWalletEntriesTable } from "@workspace/db/schemas/wallet/customer-wallet-entries";
 import { OrderItemsTable } from "@workspace/db/schemas/orders/order-items";
 import { OrdersTable } from "@workspace/db/schemas/orders/orders";
-import { markDeliveredSchema, updateLineSchema } from "@workspace/validators/driver";
+import { markDeliveredSchema, setEditAllowedSchema, updateLineSchema } from "@workspace/validators/driver";
 import { reconcile } from "@workspace/validators/reconciliation";
 import { codTotal, lineTotal, round2, toMoney } from "@workspace/validators/totals";
 import { inngest } from "@workspace/integrations/inngest/client";
@@ -150,6 +150,38 @@ export const driverRouter = createTRPCRouter({
         id: ctx.session.user.id,
         role: "driver",
       });
+      return { ok: true as const };
+    }),
+
+  /**
+   * One-time window letting the customer remove/replace a flagged
+   * (unavailable) line. Toggled off automatically once the customer applies
+   * a change (orders.removeItem/swapItem), or manually here to revoke it.
+   */
+  setEditAllowed: driverProcedure
+    .input(setEditAllowedSchema)
+    .mutation(async ({ ctx, input }) => {
+      const order = await ownedOrder(ctx.db, input.orderId, ctx.session.user.id);
+      if (order.status !== "shopping") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.invalidTransition" });
+      }
+
+      await ctx.db
+        .update(OrdersTable)
+        .set({
+          editUnlockedAt: input.allowed ? new Date() : null,
+          updatedBy: ctx.session.user.id,
+        })
+        .where(eq(OrdersTable.id, order.id));
+
+      if (input.allowed) {
+        try {
+          await inngest.send({ name: "order/edit.allowed", data: { orderId: order.id } });
+        } catch {
+          // notifications are best-effort
+        }
+      }
+
       return { ok: true as const };
     }),
 

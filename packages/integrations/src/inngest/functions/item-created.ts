@@ -1,14 +1,15 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { db } from "@workspace/db/client";
 import { ItemAliasesTable } from "@workspace/db/schemas/catalog/item-aliases";
 import { ItemMergeSuggestionsTable } from "@workspace/db/schemas/catalog/item-merge-suggestions";
 import { ItemsTable } from "@workspace/db/schemas/catalog/items";
 import { CategoriesTable } from "@workspace/db/schemas/catalog/categories";
+import { UnitsTable } from "@workspace/db/schemas/catalog/units";
 import { decideItemMerge } from "@workspace/validators/dedup";
 import { normalizeText } from "@workspace/validators/normalize";
 
-import { judgeItemMatch } from "../../ai/claude";
+import { judgeItemMatch, translateItemName } from "../../ai/gemini";
 import { mergeItemInto } from "../../catalog/merge";
 import { inngest } from "../client";
 
@@ -39,6 +40,20 @@ export const onItemCreated = inngest.createFunction(
       }),
     );
 
+    const catalogOptions = await step.run("load-catalog-options", async () => {
+      const [categories, units] = await Promise.all([
+        db.query.CategoriesTable.findMany({
+          where: and(eq(CategoriesTable.isActive, true), isNull(CategoriesTable.deletedAt)),
+          columns: { id: true, slug: true, nameEn: true },
+        }),
+        db.query.UnitsTable.findMany({
+          where: and(eq(UnitsTable.isActive, true), isNull(UnitsTable.deletedAt)),
+          columns: { id: true, code: true, nameEn: true },
+        }),
+      ]);
+      return { categories, units };
+    });
+
     const verdict = await step.run("ai-judge", () =>
       judgeItemMatch({
         rawName: item.nameEn ?? item.nameAr ?? "",
@@ -50,8 +65,23 @@ export const onItemCreated = inngest.createFunction(
           aliases: s.candidate.aliases.map((a) => a.alias),
           similarity: Number(s.similarityScore),
         })),
+        categories: catalogOptions.categories.map((c) => ({
+          slug: c.slug,
+          nameEn: c.nameEn,
+        })),
+        units: catalogOptions.units.map((u) => ({
+          code: u.code,
+          nameEn: u.nameEn,
+        })),
       }),
     );
+
+    const aiSuggestedCategoryId =
+      catalogOptions.categories.find((c) => c.slug === verdict.suggestedCategorySlug)
+        ?.id ?? null;
+    const aiSuggestedUnitId =
+      catalogOptions.units.find((u) => u.code === verdict.suggestedUnitCode)?.id ??
+      null;
 
     await step.run("record-verdict", async () => {
       if (suggestions.length === 0) return;
@@ -94,8 +124,10 @@ export const onItemCreated = inngest.createFunction(
 
     if (action === "approve") {
       await step.run("approve-with-canonical-names", async () => {
-        const nameEn = verdict.canonicalNameEn || item.nameEn;
-        const nameAr = verdict.canonicalNameAr || item.nameAr;
+        // Only fill the language the customer left blank — never overwrite
+        // what they actually typed with the AI's "canonical" version.
+        const nameEn = item.nameEn || verdict.canonicalNameEn || null;
+        const nameAr = item.nameAr || verdict.canonicalNameAr || null;
         await db
           .update(ItemsTable)
           .set({
@@ -104,6 +136,8 @@ export const onItemCreated = inngest.createFunction(
             normalizedEn: nameEn ? normalizeText(nameEn) : null,
             normalizedAr: nameAr ? normalizeText(nameAr) : null,
             status: "approved",
+            aiSuggestedCategoryId,
+            aiSuggestedUnitId,
             updatedBy: "ai",
           })
           .where(eq(ItemsTable.id, itemId));
@@ -124,6 +158,42 @@ export const onItemCreated = inngest.createFunction(
       });
       return { approved: true as const };
     }
+
+    // Low-confidence match or "unsure" — routed to the admin queue. Still
+    // worth auto-filling the missing language so the item isn't half-bilingual
+    // while it waits for a human, and persisting the AI's category/unit hints
+    // for the review queue selects (docs/05 stage 3 extension).
+    await step.run("pending-updates", async () => {
+      let missingNameUpdate: Partial<typeof ItemsTable.$inferInsert> = {};
+      if (!item.nameEn || !item.nameAr) {
+        const knownName = item.nameEn ?? item.nameAr;
+        if (knownName) {
+          const knownLocale: "en" | "ar" = item.nameEn ? "en" : "ar";
+          const translated = await translateItemName({
+            knownName,
+            knownLocale,
+            categoryNameEn: category?.nameEn,
+          });
+          const missingName =
+            knownLocale === "en" ? translated.nameAr : translated.nameEn;
+          if (missingName) {
+            missingNameUpdate =
+              knownLocale === "en"
+                ? { nameAr: missingName, normalizedAr: normalizeText(missingName) }
+                : { nameEn: missingName, normalizedEn: normalizeText(missingName) };
+          }
+        }
+      }
+      await db
+        .update(ItemsTable)
+        .set({
+          ...missingNameUpdate,
+          aiSuggestedCategoryId,
+          aiSuggestedUnitId,
+          updatedBy: "ai",
+        })
+        .where(eq(ItemsTable.id, itemId));
+    });
 
     return { pending: true as const }; // unsure → admin queue
   },

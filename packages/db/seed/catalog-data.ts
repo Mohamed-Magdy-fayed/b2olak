@@ -34,6 +34,8 @@ export const seedCategories: SeedCategory[] = [
   { slug: "cleaning",      en: "Cleaning Supplies",  ar: "منظفات",              sortOrder: 12, imageUrl: U("1563453392212-326f5e854473") },
   { slug: "personal-care", en: "Personal Care",      ar: "عناية شخصية",         sortOrder: 13, imageUrl: U("1571781926291-c477ebfd024b") },
   { slug: "baby",          en: "Baby Care",          ar: "مستلزمات أطفال",      sortOrder: 14, imageUrl: U("1515488042361-ee00e0ddd4e4") },
+  // Fallback bucket for AI-created items (recipe ingredients) awaiting admin re-categorization.
+  { slug: "uncategorized", en: "Uncategorized",     ar: "غير مصنف",            sortOrder: 999 },
 ];
 
 export const seedItems: SeedItem[] = [

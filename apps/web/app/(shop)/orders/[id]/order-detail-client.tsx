@@ -33,16 +33,20 @@ import {
   DialogClose,
   DialogFooter,
 } from "@workspace/ui/components/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@workspace/ui/components/sheet";
+import { ChatMessage } from "@workspace/ui/components/chat-message";
+import { ChatMessageList } from "@workspace/ui/components/chat-message-list";
+import { ChatInput } from "@workspace/ui/components/chat-input";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { Label } from "@workspace/ui/components/label";
 import { Skeleton } from "@workspace/ui/components/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
+import { SimpleSelect } from "@workspace/ui/components/select";
 
 export function OrderDetailClient({ orderId }: { orderId: string }) {
   const { t, locale } = useTranslation();
@@ -98,6 +102,27 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
     }),
   );
 
+  const [chatMessage, setChatMessage] = useState("");
+  const chatOptions = trpc.orderChat.list.queryOptions({ orderId });
+  const { data: chatMessages } = useQuery({
+    ...chatOptions,
+    enabled: !!order?.driverId,
+    refetchInterval: () =>
+      order && ACTIVE_ORDER_STATUSES.includes(order.status as OrderStatus) ? 5_000 : false,
+  });
+
+  const sendMessage = useMutation(
+    trpc.orderChat.send.mutationOptions({
+      onSuccess: () => {
+        setChatMessage("");
+        void queryClient.invalidateQueries({ queryKey: chatOptions.queryKey });
+      },
+      onError: () => {
+        toast.error(t("chat.sendError"));
+      },
+    }),
+  );
+
   if (isLoading) {
     return (
       <div className="mx-auto max-w-xl px-4 py-8">
@@ -147,13 +172,89 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
             statusEvents={order.statusEvents}
             status={order.status}
           />
-          {order.driver?.name && status !== "cancelled" && (
-            <p className="mt-3 text-sm text-muted-foreground">
-              🛵 {order.driver.name}
-            </p>
-          )}
         </CardContent>
       </Card>
+
+      {/* Driver info */}
+      {order.driver?.name && status !== "cancelled" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("shop.driverInfo.title")}</CardTitle>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-foreground">
+                🛵 {order.driver.name}
+              </span>
+              {order.driver.driverProfile?.vehiclePlate && (
+                <span className="text-sm text-muted-foreground">
+                  {t("shop.driverInfo.licensePlate", {
+                    plate: order.driver.driverProfile.vehiclePlate,
+                  })}
+                </span>
+              )}
+            </div>
+            {order.driver.phone && (
+              <a
+                href={`tel:${order.driver.phone}`}
+                className="inline-flex items-center justify-center rounded-md border border-input px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
+              >
+                {t("shop.driverInfo.callDriver")}
+              </a>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Chat */}
+      {order.driverId && status !== "cancelled" && (
+        <Sheet>
+          <SheetTrigger render={<Button variant="outline">{t("chat.openChat")}</Button>} />
+          <SheetContent side="bottom" className="h-[80svh]">
+            <SheetHeader>
+              <SheetTitle>{t("chat.title")}</SheetTitle>
+            </SheetHeader>
+            <ChatMessageList className="min-h-0 flex-1">
+              {chatMessages?.length === 0 && (
+                <p className="text-center text-sm text-muted-foreground">
+                  {t("chat.empty")}
+                </p>
+              )}
+              {chatMessages?.map((message) => (
+                <ChatMessage
+                  key={message.id}
+                  body={message.body}
+                  align={message.isOwn ? "own" : "other"}
+                  senderInitial={
+                    message.isOwn
+                      ? undefined
+                      : (message.senderRole === "driver"
+                          ? t("chat.driver")
+                          : t("chat.customer")
+                        ).charAt(0)
+                  }
+                  timestamp={new Date(message.createdAt).toLocaleTimeString(
+                    locale === "ar" ? "ar-EG" : "en-US",
+                    { hour: "2-digit", minute: "2-digit" },
+                  )}
+                />
+              ))}
+            </ChatMessageList>
+            <div className="border-t border-border p-3">
+              <ChatInput
+                value={chatMessage}
+                onChange={setChatMessage}
+                onSend={() =>
+                  sendMessage.mutate({ orderId: order.id, body: chatMessage.trim() })
+                }
+                placeholder={t("chat.placeholder")}
+                disabled={sendMessage.isPending}
+                sendLabel={t("chat.send")}
+              />
+            </div>
+          </SheetContent>
+        </Sheet>
+      )}
 
       {/* Items */}
       <Card>
@@ -183,10 +284,10 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                 {canEditUnit ? (
                   <span className="flex flex-1 items-center gap-1.5 text-sm text-foreground">
                     {name} — {qtyPrefix}
-                    <Select
+                    <SimpleSelect
+                      className="h-7 w-auto gap-1 px-2 py-0 text-xs"
                       value={line.unit}
                       onValueChange={(v) =>
-                        v &&
                         v !== line.unit &&
                         updateLineUnit.mutate({
                           orderId: order.id,
@@ -194,18 +295,11 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                           unit: v,
                         })
                       }
-                    >
-                      <SelectTrigger className="h-7 w-auto gap-1 px-2 py-0 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {lineUnits.map((code) => (
-                          <SelectItem key={code} value={code}>
-                            {t(`units.${code}` as never)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      options={lineUnits.map((code) => ({
+                        value: code,
+                        label: t(`units.${code}` as never),
+                      }))}
+                    />
                   </span>
                 ) : (
                   <span

@@ -39,6 +39,10 @@ export const customerMessages = {
     l === "ar"
       ? `بقولك 💜\nأضفنا ${o.amount} جنيه إلى محفظتك.\nرصيدك الحالي: ${o.balance} جنيه — هيتخصم تلقائياً من طلبك الجاي.`
       : `ba2olak 💜\nWe added ${o.amount} EGP to your wallet.\nBalance: ${o.balance} EGP — it'll apply automatically to your next order.`,
+  editAllowed: (o: OrderInfo, l: Locale) =>
+    l === "ar"
+      ? `بقولك 🛵\nالطيّار محتاج منك تراجع صنف في طلبك #${o.orderNumber}. افتح التطبيق دلوقتي.`
+      : `ba2olak 🛵\nYour driver needs you to review an item in order #${o.orderNumber}. Open the app now.`,
 };
 
 export const driverMessages = {
@@ -50,6 +54,10 @@ export const driverMessages = {
     l === "ar"
       ? `بقولك\nالطلب #${o.orderNumber} اتلغى — أوقف التنفيذ.`
       : `ba2olak\nOrder #${o.orderNumber} was cancelled — stop fulfillment.`,
+  editApplied: (o: OrderInfo, l: Locale) =>
+    l === "ar"
+      ? `بقولك 📦\nالعميل حدّث صنف في الطلب #${o.orderNumber} — راجع الشيكليست.`
+      : `ba2olak 📦\nThe customer updated an item on order #${o.orderNumber} — recheck the checklist.`,
 };
 
 export const opsMessages = {

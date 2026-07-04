@@ -1,4 +1,5 @@
 import {
+  paymentsSettingsUpdateSchema,
   settingsUpdateSchema,
   storeLinksUpdateSchema,
   whatsappSettingsUpdateSchema,
@@ -7,6 +8,7 @@ import {
 import { adminProcedure, createTRPCRouter } from "../../init";
 import {
   getDeliveryFeeEgp,
+  getPaymentsEnabled,
   getStoreLinks,
   getSupportWhatsapp,
   getWhatsAppCredentialsMasked,
@@ -73,6 +75,22 @@ export const adminSettingsRouter = createTRPCRouter({
     .input(whatsappSettingsUpdateSchema)
     .mutation(async ({ ctx, input }) => {
       await upsertWhatsappConfig(ctx.db, input, ctx.session.user.id);
+      return { ok: true as const };
+    }),
+
+  getPayments: adminProcedure.query(async ({ ctx }) => ({
+    paymentsEnabled: await getPaymentsEnabled(ctx.db),
+  })),
+
+  updatePayments: adminProcedure
+    .input(paymentsSettingsUpdateSchema)
+    .mutation(async ({ ctx, input }) => {
+      await upsertSetting(
+        ctx.db,
+        SETTING_KEYS.paymentsEnabled,
+        { enabled: input.paymentsEnabled },
+        ctx.session.user.id,
+      );
       return { ok: true as const };
     }),
 });

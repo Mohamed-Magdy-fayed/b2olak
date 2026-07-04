@@ -34,6 +34,20 @@ type Events = {
   "pricing/sync.requested": {
     data: { runId: string };
   };
+  "order/edit.allowed": {
+    data: { orderId: string };
+  };
+  "order/edit.applied": {
+    data: { orderId: string };
+  };
+  "order/message.sent": {
+    data: {
+      orderId: string;
+      messageId: string;
+      senderId: string;
+      senderRole: string;
+    };
+  };
 };
 
 export const inngest = new Inngest({

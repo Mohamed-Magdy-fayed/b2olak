@@ -421,6 +421,16 @@ export default function AccountScreen() {
         </Text>
       </Pressable>
 
+      <Pressable
+        className="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-4 active:bg-elevated"
+        onPress={() => router.push("/(customer)/subscription")}
+      >
+        <Ionicons name="sparkles-outline" size={20} color="#C9A227" />
+        <Text className="font-semibold text-foreground">
+          {t("subscription.title")}
+        </Text>
+      </Pressable>
+
       {biometricAvailable ? (
         <Card className="flex-row items-center justify-between gap-3">
           <View className="flex-1 gap-1">
@@ -461,61 +471,11 @@ export default function AccountScreen() {
         />
       </Card>
 
-      {devices && devices.length > 0 ? (
-        <Card className="gap-3">
-          <View className="flex-row items-center gap-2">
-            <Ionicons name="phone-portrait-outline" size={18} color="#F5F2EC" />
-            <Text className="font-semibold text-foreground">
-              {t("account.devices.title")}
-            </Text>
-          </View>
-          <View className="gap-2">
-            {devices.map((d) => (
-              <View
-                key={d.deviceId}
-                className="flex-row items-center justify-between gap-3 rounded-xl border border-border bg-elevated p-3"
-              >
-                <View className="flex-1 gap-0.5">
-                  <Text className="font-medium text-foreground">
-                    {d.label ?? t("account.devices.defaultLabel")}
-                  </Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {d.lastUsedAt
-                      ? t("account.devices.lastUsed", {
-                        date: new Date(d.lastUsedAt).toLocaleDateString(locale),
-                      })
-                      : t("account.devices.added", {
-                        date: new Date(d.createdAt).toLocaleDateString(locale),
-                      })}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => confirmRevokeDevice(d.deviceId)}
-                  hitSlop={8}
-                  accessibilityLabel={t("account.devices.revoke")}
-                >
-                  <Text className="text-sm font-semibold text-destructive">
-                    {t("account.devices.revoke")}
-                  </Text>
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        </Card>
-      ) : null}
-
       <Button
         variant="outline"
         label={t("auth.signOut")}
         loading={signOut.isPending}
         onPress={() => signOut.mutate()}
-      />
-
-      <Button
-        variant="outline"
-        label={t("account.devices.signOutEverywhere")}
-        loading={signOutEverywhere.isPending}
-        onPress={confirmSignOutEverywhere}
       />
 
       <LegalLinks t={t} />

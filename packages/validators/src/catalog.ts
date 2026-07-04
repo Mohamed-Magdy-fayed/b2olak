@@ -10,6 +10,20 @@ export const itemNameSchema = z
   .max(80, { error: "validation.itemNameTooLong" })
   .regex(/^[\p{L}\p{N}\s%.-]+$/u, { error: "validation.itemNameInvalid" });
 
+/** Same rules as `itemNameSchema`, but empty clears it — items may be
+ * Arabic-only until an admin/AI fills the English name (docs/05). */
+export const optionalItemNameSchema = z
+  .string()
+  .trim()
+  .max(80, { error: "validation.itemNameTooLong" })
+  .refine((v) => v === "" || v.length >= 2, {
+    error: "validation.itemNameTooShort",
+  })
+  .refine((v) => v === "" || /^[\p{L}\p{N}\s%.-]+$/u.test(v), {
+    error: "validation.itemNameInvalid",
+  })
+  .transform((v) => (v === "" ? null : v));
+
 export const categoryUpsertSchema = z.object({
   nameEn: z.string().trim().min(2).max(128),
   nameAr: z.string().trim().min(2).max(128),
@@ -46,7 +60,7 @@ export const unitUpsertSchema = z.object({
  */
 export const adminItemUpsertSchema = z.object({
   categoryId: z.uuid(),
-  nameEn: itemNameSchema,
+  nameEn: optionalItemNameSchema,
   nameAr: itemNameSchema,
   unitIds: z.array(z.uuid()).min(1),
   defaultUnitId: z.uuid(),
@@ -92,6 +106,10 @@ const storeUrlSchema = z
 export const storeLinksUpdateSchema = z.object({
   playStoreUrl: storeUrlSchema,
   appStoreUrl: storeUrlSchema,
+});
+
+export const paymentsSettingsUpdateSchema = z.object({
+  paymentsEnabled: z.boolean(),
 });
 
 /** Bulk catalog import — one item row (default unit + optional pipe-list). */

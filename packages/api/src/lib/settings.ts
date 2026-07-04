@@ -1,6 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { Db } from "@workspace/db/client";
+import { CategoriesTable } from "@workspace/db/schemas/catalog/categories";
+import { UnitsTable } from "@workspace/db/schemas/catalog/units";
 import { ProviderConfigTable } from "@workspace/db/schemas/system/provider-config";
 import { SystemSettingsTable } from "@workspace/db/schemas/system/system-settings";
 import {
@@ -12,6 +14,7 @@ import {
   encryptCredential,
 } from "@workspace/integrations/whatsapp/crypto";
 import type { whatsappSettingsUpdateSchema } from "@workspace/validators/catalog";
+import { DEFAULT_PRICES_EGP } from "@workspace/validators/subscriptions";
 import type { z } from "zod";
 
 export const SETTING_KEYS = {
@@ -19,6 +22,10 @@ export const SETTING_KEYS = {
   supportWhatsapp: "support_whatsapp_number",
   playStoreUrl: "play_store_url",
   appStoreUrl: "app_store_url",
+  subscriptionPrices: "subscription_prices",
+  subscriptionUpgradeButtons: "subscription_upgrade_buttons",
+  subscriptionManageUrl: "subscription_manage_url",
+  paymentsEnabled: "payments_enabled",
 } as const;
 
 export async function getDeliveryFeeEgp(db: Db): Promise<number> {
@@ -35,6 +42,38 @@ export async function getSupportWhatsapp(db: Db): Promise<string> {
   });
   const value = (row?.value as { value?: string } | null)?.value;
   return value ?? "";
+}
+
+/** Master payments kill-switch — off by default until a payment provider is ready. */
+export async function getPaymentsEnabled(db: Db): Promise<boolean> {
+  const row = await db.query.SystemSettingsTable.findFirst({
+    where: eq(SystemSettingsTable.key, SETTING_KEYS.paymentsEnabled),
+  });
+  return (row?.value as { enabled?: boolean } | null)?.enabled === true;
+}
+
+/** Fallback category for AI-created recipe ingredients — admin re-categorizes via the review queue. */
+export async function getUncategorizedCategoryId(db: Db): Promise<string> {
+  const row = await db.query.CategoriesTable.findFirst({
+    where: eq(CategoriesTable.slug, "uncategorized"),
+    columns: { id: true },
+  });
+  if (!row) throw new Error("Uncategorized category not seeded");
+  return row.id;
+}
+
+/** Fallback unit for AI-created recipe ingredients — admin corrects units via the catalog UI. */
+export async function getDefaultUnitId(db: Db): Promise<string> {
+  const row = await db.query.UnitsTable.findFirst({
+    where: and(
+      eq(UnitsTable.code, "piece"),
+      eq(UnitsTable.isActive, true),
+      isNull(UnitsTable.deletedAt),
+    ),
+    columns: { id: true },
+  });
+  if (!row) throw new Error("Default 'piece' unit not seeded");
+  return row.id;
 }
 
 export async function upsertSetting(
@@ -70,6 +109,59 @@ export async function getStoreLinks(
   return {
     playStoreUrl: playStoreUrl || null,
     appStoreUrl: appStoreUrl || null,
+  };
+}
+
+/**
+ * Subscription config for the public `subscriptions.config` procedure.
+ * `upgradeButtons` is the per-platform app-store kill-switch — defaults OFF
+ * until the owner flips it in system_settings, so the mobile app falls back
+ * to "manage at ba2olak.com" out of the box.
+ */
+export async function getSubscriptionConfig(db: Db): Promise<{
+  prices: { basic: number; premium: number };
+  paymentsEnabled: boolean;
+  upgradeButtonEnabled: { ios: boolean; android: boolean };
+  manageUrl: string;
+}> {
+  const [pricesRow, buttonsRow, manageRow, paymentsEnabled] = await Promise.all([
+    db.query.SystemSettingsTable.findFirst({
+      where: eq(SystemSettingsTable.key, SETTING_KEYS.subscriptionPrices),
+    }),
+    db.query.SystemSettingsTable.findFirst({
+      where: eq(SystemSettingsTable.key, SETTING_KEYS.subscriptionUpgradeButtons),
+    }),
+    db.query.SystemSettingsTable.findFirst({
+      where: eq(SystemSettingsTable.key, SETTING_KEYS.subscriptionManageUrl),
+    }),
+    getPaymentsEnabled(db),
+  ]);
+
+  const prices = (pricesRow?.value ?? null) as {
+    basic?: number;
+    premium?: number;
+  } | null;
+  const buttons = (buttonsRow?.value ?? null) as {
+    ios?: boolean;
+    android?: boolean;
+  } | null;
+  const manageUrl = (manageRow?.value as { url?: string } | null)?.url;
+
+  return {
+    prices: {
+      basic:
+        typeof prices?.basic === "number" ? prices.basic : DEFAULT_PRICES_EGP.basic,
+      premium:
+        typeof prices?.premium === "number"
+          ? prices.premium
+          : DEFAULT_PRICES_EGP.premium,
+    },
+    paymentsEnabled,
+    upgradeButtonEnabled: {
+      ios: paymentsEnabled && buttons?.ios === true,
+      android: paymentsEnabled && buttons?.android === true,
+    },
+    manageUrl: manageUrl ?? "https://ba2olak.com/pricing",
   };
 }
 

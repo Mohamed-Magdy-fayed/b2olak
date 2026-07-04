@@ -301,6 +301,7 @@ export function CategoriesTable() {
         setForm(null);
         toast.success("Category created");
       },
+      onError: () => toast.error(String(t("errors.unknown"))),
     }),
   );
 
@@ -311,6 +312,7 @@ export function CategoriesTable() {
         setForm(null);
         toast.success("Category updated");
       },
+      onError: () => toast.error(String(t("errors.unknown"))),
     }),
   );
 

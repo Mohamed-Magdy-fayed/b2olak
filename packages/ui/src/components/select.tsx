@@ -190,6 +190,82 @@ function SelectScrollDownButton({
   )
 }
 
+export type SimpleSelectOption = {
+  value: string
+  label: React.ReactNode
+  disabled?: boolean
+}
+
+/**
+ * Options-driven wrapper around the primitives above. Passes `options` as
+ * base-ui's `items` so `<SelectValue>` always renders the option's label —
+ * never the raw `value` — even before the popup has ever been opened. Use
+ * this instead of composing the primitives by hand whenever the select's
+ * `value` is an id/code rather than the display text itself.
+ */
+function SimpleSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+  size = "default",
+  align,
+  alignItemWithTrigger,
+  side,
+  id,
+  "aria-invalid": ariaInvalid,
+}: {
+  value: string | null | undefined
+  onValueChange: (value: string) => void
+  options: SimpleSelectOption[]
+  placeholder?: string
+  disabled?: boolean
+  className?: string
+  size?: "sm" | "default"
+  id?: string
+  "aria-invalid"?: boolean
+} & Pick<
+  SelectPrimitive.Positioner.Props,
+  "align" | "alignItemWithTrigger" | "side"
+>) {
+  return (
+    <Select
+      value={value ?? null}
+      onValueChange={(v) => {
+        if (v != null) onValueChange(v as string)
+      }}
+      items={options.map(({ value: v, label }) => ({ value: v, label }))}
+      disabled={disabled}
+    >
+      <SelectTrigger
+        id={id}
+        aria-invalid={ariaInvalid}
+        className={className}
+        size={size}
+      >
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent
+        align={align}
+        alignItemWithTrigger={alignItemWithTrigger}
+        side={side}
+      >
+        {options.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+          >
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export {
   Select,
   SelectContent,
@@ -201,4 +277,5 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+  SimpleSelect,
 }

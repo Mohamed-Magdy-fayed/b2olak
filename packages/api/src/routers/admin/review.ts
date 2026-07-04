@@ -3,12 +3,15 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { ItemMergeSuggestionsTable } from "@workspace/db/schemas/catalog/item-merge-suggestions";
+import { ItemUnitsTable } from "@workspace/db/schemas/catalog/item-units";
 import { ItemsTable } from "@workspace/db/schemas/catalog/items";
 import { mergeItemInto, unmergeItem } from "@workspace/integrations/catalog/merge";
+import { translateItemName } from "@workspace/integrations/ai/gemini";
 import { itemNameSchema } from "@workspace/validators/catalog";
 import { normalizeText } from "@workspace/validators/normalize";
 
 import { adminProcedure, createTRPCRouter } from "../../init";
+import { enforceRateLimit } from "../../ratelimit";
 
 /** Item review queue — the human end of the dedup pipeline (journey A5). */
 export const adminReviewRouter = createTRPCRouter({
@@ -18,7 +21,10 @@ export const adminReviewRouter = createTRPCRouter({
         eq(ItemsTable.status, "pending_review"),
         isNull(ItemsTable.deletedAt),
       ),
-      with: { category: true },
+      with: {
+        category: true,
+        itemUnits: { with: { unit: true } },
+      },
       orderBy: [asc(ItemsTable.createdAt)],
       limit: 50,
     });
@@ -77,6 +83,7 @@ export const adminReviewRouter = createTRPCRouter({
         nameEn: itemNameSchema.optional(),
         nameAr: itemNameSchema.optional(),
         categoryId: z.uuid().optional(),
+        unitId: z.uuid().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -97,6 +104,18 @@ export const adminReviewRouter = createTRPCRouter({
         .returning();
       if (!row) throw new TRPCError({ code: "NOT_FOUND" });
 
+      if (input.unitId) {
+        await ctx.db
+          .update(ItemUnitsTable)
+          .set({ unitId: input.unitId, updatedBy: ctx.session.user.id })
+          .where(
+            and(
+              eq(ItemUnitsTable.itemId, input.itemId),
+              eq(ItemUnitsTable.isDefault, true),
+            ),
+          );
+      }
+
       await ctx.db
         .update(ItemMergeSuggestionsTable)
         .set({
@@ -113,5 +132,27 @@ export const adminReviewRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       await unmergeItem(ctx.db, input.itemId, ctx.session.user.id);
       return { ok: true as const };
+    }),
+
+  /** On-demand AI fill for a missing name field (review queue + item form). */
+  generateName: adminProcedure
+    .input(
+      z.object({
+        knownName: itemNameSchema,
+        knownLocale: z.enum(["en", "ar"]),
+        categoryNameEn: z.string().trim().max(128).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await enforceRateLimit(
+        "admin-ai-generate-name",
+        ctx.session.user.id,
+        30,
+        "1 h",
+      );
+      const result = await translateItemName(input);
+      return {
+        name: input.knownLocale === "en" ? result.nameAr : result.nameEn,
+      };
     }),
 });

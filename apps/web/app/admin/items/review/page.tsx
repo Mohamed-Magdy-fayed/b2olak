@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import { SparklesIcon } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { useTranslation } from "@workspace/i18n/react";
-import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { H1 } from "@workspace/ui/components/typography";
 import {
@@ -12,6 +14,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card";
+import { SimpleSelect } from "@workspace/ui/components/select";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@workspace/ui/components/input-group";
 
 import { useTRPC } from "@/lib/trpc/client";
 
@@ -22,6 +31,14 @@ export default function AdminReviewPage() {
 
   const queueOptions = trpc.admin.review.queue.queryOptions();
   const { data: queue } = useQuery(queueOptions);
+
+  const { data: categoriesData } = useQuery(
+    trpc.admin.catalog.categories.list.queryOptions(),
+  );
+  const categories = categoriesData ?? [];
+
+  const { data: unitsData } = useQuery(trpc.admin.units.list.queryOptions());
+  const units = unitsData ?? [];
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: queueOptions.queryKey });
@@ -34,6 +51,26 @@ export default function AdminReviewPage() {
       onSuccess: () => void invalidate(),
     }),
   );
+  const generateName = useMutation(
+    trpc.admin.review.generateName.mutationOptions({
+      onError: () => toast.error(String(t("admin.common.generateNameFailed"))),
+    }),
+  );
+
+  // Per-item category/unit override, keyed by item id — lets the admin
+  // correct a customer's wrong category or UOM pick before approving as new.
+  const [categoryOverrides, setCategoryOverrides] = useState<
+    Record<string, string>
+  >({});
+  const [unitOverrides, setUnitOverrides] = useState<Record<string, string>>(
+    {},
+  );
+  const [nameEnOverrides, setNameEnOverrides] = useState<
+    Record<string, string>
+  >({});
+  const [nameArOverrides, setNameArOverrides] = useState<
+    Record<string, string>
+  >({});
 
   return (
     <div className="flex flex-col gap-4">
@@ -45,17 +82,159 @@ export default function AdminReviewPage() {
         </p>
       ) : null}
 
-      {(queue ?? []).map((item) => (
+      {(queue ?? []).map((item) => {
+        const selectedCategoryId = categoryOverrides[item.id] ?? item.categoryId;
+        const defaultUnitId =
+          item.itemUnits.find((u) => u.isDefault)?.unitId ??
+          item.itemUnits[0]?.unitId ??
+          "";
+        const selectedUnitId = unitOverrides[item.id] ?? defaultUnitId;
+        const nameEn = nameEnOverrides[item.id] ?? item.nameEn ?? "";
+        const nameAr = nameArOverrides[item.id] ?? item.nameAr ?? "";
+        const categoryLabel = (c: { id: string; nameAr: string; nameEn: string }) => (
+          <span className="flex items-center gap-1">
+            {locale === "ar" ? c.nameAr : c.nameEn}
+            {c.id === item.aiSuggestedCategoryId ? (
+              <SparklesIcon className="size-3 text-primary" />
+            ) : null}
+          </span>
+        );
+        const unitLabel = (u: { id: string; nameAr: string; nameEn: string }) => (
+          <span className="flex items-center gap-1">
+            {locale === "ar" ? u.nameAr : u.nameEn}
+            {u.id === item.aiSuggestedUnitId ? (
+              <SparklesIcon className="size-3 text-primary" />
+            ) : null}
+          </span>
+        );
+        return (
         <Card key={item.id}>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-3">
-              <span className="text-lg">
-                {item.nameAr ?? item.nameEn ?? "—"}
-                {item.nameAr && item.nameEn ? ` / ${item.nameEn}` : ""}
+          <CardHeader className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <InputGroup className="h-8 w-48">
+                <InputGroupInput
+                  value={nameAr}
+                  placeholder={t("admin.review.nameArPlaceholder")}
+                  onChange={(e) =>
+                    setNameArOverrides((prev) => ({
+                      ...prev,
+                      [item.id]: e.target.value,
+                    }))
+                  }
+                />
+                {!nameAr && nameEn ? (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      disabled={generateName.isPending}
+                      title={String(t("admin.common.generateName"))}
+                      aria-label={String(t("admin.common.generateName"))}
+                      onClick={() =>
+                        generateName.mutate(
+                          {
+                            knownName: nameEn,
+                            knownLocale: "en",
+                            categoryNameEn: item.category?.nameEn,
+                          },
+                          {
+                            onSuccess: (data) =>
+                              setNameArOverrides((prev) => ({
+                                ...prev,
+                                [item.id]: data.name,
+                              })),
+                          },
+                        )
+                      }
+                    >
+                      <SparklesIcon />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                ) : null}
+              </InputGroup>
+              <InputGroup className="h-8 w-48">
+                <InputGroupInput
+                  value={nameEn}
+                  placeholder={t("admin.review.nameEnPlaceholder")}
+                  onChange={(e) =>
+                    setNameEnOverrides((prev) => ({
+                      ...prev,
+                      [item.id]: e.target.value,
+                    }))
+                  }
+                />
+                {!nameEn && nameAr ? (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      disabled={generateName.isPending}
+                      title={String(t("admin.common.generateName"))}
+                      aria-label={String(t("admin.common.generateName"))}
+                      onClick={() =>
+                        generateName.mutate(
+                          {
+                            knownName: nameAr,
+                            knownLocale: "ar",
+                            categoryNameEn: item.category?.nameEn,
+                          },
+                          {
+                            onSuccess: (data) =>
+                              setNameEnOverrides((prev) => ({
+                                ...prev,
+                                [item.id]: data.name,
+                              })),
+                          },
+                        )
+                      }
+                    >
+                      <SparklesIcon />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                ) : null}
+              </InputGroup>
+            </div>
+            <CardTitle className="flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-1">
+                <SimpleSelect
+                  className="h-7 w-auto gap-1 px-2 py-0 text-xs"
+                  value={selectedCategoryId}
+                  onValueChange={(v) =>
+                    setCategoryOverrides((prev) => ({ ...prev, [item.id]: v }))
+                  }
+                  options={categories.map((c) => ({
+                    value: c.id,
+                    label: categoryLabel(c),
+                  }))}
+                />
+                {item.aiSuggestedCategoryId &&
+                item.aiSuggestedCategoryId !== selectedCategoryId ? (
+                  <span
+                    className="ms-1"
+                    title={String(t("admin.common.aiSuggested"))}
+                  >
+                    <SparklesIcon className="size-3.5 text-primary" />
+                  </span>
+                ) : null}
               </span>
-              <Badge variant="warning">
-                {locale === "ar" ? item.category.nameAr : item.category.nameEn}
-              </Badge>
+              <span className="flex items-center gap-1">
+                <SimpleSelect
+                  className="h-7 w-auto gap-1 px-2 py-0 text-xs"
+                  value={selectedUnitId || null}
+                  onValueChange={(v) =>
+                    setUnitOverrides((prev) => ({ ...prev, [item.id]: v }))
+                  }
+                  options={units.map((u) => ({
+                    value: u.id,
+                    label: unitLabel(u),
+                  }))}
+                />
+                {item.aiSuggestedUnitId &&
+                item.aiSuggestedUnitId !== selectedUnitId ? (
+                  <span
+                    className="ms-1"
+                    title={String(t("admin.common.aiSuggested"))}
+                  >
+                    <SparklesIcon className="size-3.5 text-primary" />
+                  </span>
+                ) : null}
+              </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -109,14 +288,29 @@ export default function AdminReviewPage() {
               <Button
                 size="sm"
                 disabled={approve.isPending}
-                onClick={() => approve.mutate({ itemId: item.id })}
+                onClick={() =>
+                  approve.mutate({
+                    itemId: item.id,
+                    categoryId:
+                      selectedCategoryId !== item.categoryId
+                        ? selectedCategoryId
+                        : undefined,
+                    unitId:
+                      selectedUnitId && selectedUnitId !== defaultUnitId
+                        ? selectedUnitId
+                        : undefined,
+                    nameEn: nameEn !== (item.nameEn ?? "") ? nameEn : undefined,
+                    nameAr: nameAr !== (item.nameAr ?? "") ? nameAr : undefined,
+                  })
+                }
               >
                 {t("admin.review.approveAsNew")}
               </Button>
             </div>
           </CardContent>
         </Card>
-      ))}
+        );
+      })}
     </div>
   );
 }

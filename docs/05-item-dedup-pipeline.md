@@ -45,7 +45,7 @@ on short Arabic words (3–4 letters) is weaker, which is exactly why Stage 3 ex
 
 ## Stage 3 — Async AI verdict (Inngest: `catalog/item.created`)
 
-Claude Haiku receives: raw name, normalized forms, category, and the candidate list
+Gemini receives: raw name, normalized forms, category, and the candidate list
 (ids + bilingual names + aliases). Strict JSON response:
 
 ```json

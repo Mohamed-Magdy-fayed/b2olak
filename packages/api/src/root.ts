@@ -10,7 +10,10 @@ import { driverRouter } from "./routers/driver";
 import { geoRouter } from "./routers/geo";
 import { healthRouter } from "./routers/health";
 import { itemsRouter } from "./routers/items";
+import { orderChatRouter } from "./routers/order-chat";
 import { ordersRouter } from "./routers/orders";
+import { recipesRouter } from "./routers/recipes";
+import { subscriptionsRouter } from "./routers/subscriptions";
 import { waitlistRouter } from "./routers/waitlist";
 import { walletRouter } from "./routers/wallet";
 
@@ -23,6 +26,9 @@ export const appRouter = createTRPCRouter({
   items: itemsRouter,
   addresses: addressesRouter,
   orders: ordersRouter,
+  orderChat: orderChatRouter,
+  recipes: recipesRouter,
+  subscriptions: subscriptionsRouter,
   driver: driverRouter,
   admin: adminRouter,
   waitlist: waitlistRouter,

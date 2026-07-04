@@ -35,6 +35,20 @@ export function canCustomerEditItems(status: OrderStatus): boolean {
   return CUSTOMER_EDITABLE_STATUSES.includes(status);
 }
 
+/**
+ * The driver-gated window: while shopping, a customer may add/remove/replace
+ * any not-yet-resolved (`pending`/`unavailable`) line ONLY after the driver
+ * explicitly opens this window. It stays open across multiple edits and
+ * closes only when the customer explicitly submits (`orders.submitShoppingEdits`)
+ * or the driver revokes it.
+ */
+export function canCustomerEditDuringShopping(
+  status: OrderStatus,
+  editUnlockedAt: Date | null,
+): boolean {
+  return status === "shopping" && editUnlockedAt != null;
+}
+
 export type TransitionActor = "customer" | "driver" | "admin";
 
 type Transition = {

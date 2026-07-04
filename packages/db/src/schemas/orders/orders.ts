@@ -14,6 +14,7 @@ import { auditColumns, id } from "../../helpers";
 import { UsersTable } from "../auth/users";
 import { cancelledByEnum, orderStatusEnum } from "./enums";
 import { OrderItemsTable } from "./order-items";
+import { OrderMessagesTable } from "./order-messages";
 import { OrderStatusEventsTable } from "./order-status-events";
 
 
@@ -56,6 +57,13 @@ export const OrdersTable = pgTable(
     cancelReason: text(),
     assignedAt: timestamp({ withTimezone: true }),
     deliveredAt: timestamp({ withTimezone: true }),
+    /**
+     * Set by the driver's "allow edit" toggle while shopping — opens a
+     * one-time window for the customer to remove/replace a flagged
+     * (unavailable) line. Cleared automatically once applied, or by the
+     * driver revoking it.
+     */
+    editUnlockedAt: timestamp({ withTimezone: true }),
     ...auditColumns,
   },
   (table) => [
@@ -90,6 +98,7 @@ export const ordersRelations = relations(OrdersTable, ({ one, many }) => ({
   }),
   items: many(OrderItemsTable),
   statusEvents: many(OrderStatusEventsTable),
+  messages: many(OrderMessagesTable),
 }));
 
 export type Order = typeof OrdersTable.$inferSelect;

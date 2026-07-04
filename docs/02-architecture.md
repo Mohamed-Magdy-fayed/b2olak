@@ -18,8 +18,8 @@
         ┌────────────────┼───────────┐       │             ┌─────┴─────────┐
         ▼                ▼           ▼       ▼             │ apps/mobile   │
    ┌─────────┐    ┌───────────┐ ┌─────────┐ ┌──────┐       │ (Expo, one    │
-   │ Inngest │    │ Claude    │ │ Wapilot │ │ Neon │       │ app: customer │
-   │ Cloud   │    │ Haiku     │ │WhatsApp │ │ PG   │       │ + driver UIs) │
+   │ Inngest │    │ Gemini    │ │ Wapilot │ │ Neon │       │ app: customer │
+   │ Cloud   │    │ Flash     │ │WhatsApp │ │ PG   │       │ + driver UIs) │
    └─────────┘    │(dedup AI) │ └─────────┘ └──────┘       └───────────────┘
                   └───────────┘   ┌─────────────┐ ┌──────────────────┐
                                   │ Upstash     │ │ Firebase Storage │
@@ -36,7 +36,7 @@
 | Auth identity | Customers/drivers: phone + WhatsApp OTP (no passwords). Admins: email + password (+ Google OAuth, passkeys). | Phone-first market; WhatsApp OTP reuses the existing Wapilot integration. |
 | DB | Neon Postgres (pooled connection string) + Drizzle (postgres.js, `max: 1` per serverless instance) | Serverless-safe; matches reference app. `pg_trgm` extension for fuzzy item matching. |
 | Background jobs | Inngest (`/api/inngest`): item dedup AI, WhatsApp notifications, delayed reminders | Anything not needed for the immediate response is offloaded. Retries/idempotency built in. |
-| AI | Claude Haiku via `packages/integrations/ai` for item canonicalization/dedup | Cheap, fast, strict-JSON output; called only from Inngest jobs, never client-side. |
+| AI | Gemini via `packages/integrations/ai` (TanStack AI adapter) for item canonicalization/dedup | Cheap, fast, schema-typed output; called only from Inngest jobs, never client-side. Provider-agnostic setup so other latency-sensitive, user-facing AI features can add a streamed server route later. |
 | Storage | Firebase Storage via server-side `uploadImage` (firebase-admin) | Category/item images; no client-side Firebase SDK or keys. |
 | Caching | Redis short-TTL cache for catalog reads; react-query on both clients; static/ISR for marketing pages | Fast catalog browsing; landing page fully static. |
 | Styling | shadcn/ui on web (`packages/ui`, Tailwind 4). Mobile: NativeWind v4 + react-native-reusables. Shared design tokens in `packages/theme` (TS values → CSS vars on web, tailwind.config on mobile). | Visual parity without trying to share component code across DOM/native. |
@@ -83,7 +83,7 @@ before rendering.
 | Production | Vercel | Neon main | Inngest Cloud, EAS builds for mobile |
 
 Required env vars (server): `DATABASE_URL`, `UPSTASH_REDIS_REST_URL/TOKEN`,
-`WAPILOT_INSTANCE_ID`, `WAPILOT_API_TOKEN`, `ANTHROPIC_API_KEY`,
+`WAPILOT_INSTANCE_ID`, `WAPILOT_API_TOKEN`, `AI_API_KEY`,
 `FIREBASE_PROJECT_ID/CLIENT_EMAIL/PRIVATE_KEY/STORAGE_BUCKET`,
 `INNGEST_SIGNING_KEY/EVENT_KEY`, `GOOGLE_OAUTH_CLIENT_ID/SECRET`, `SESSION_SECRET`.
 Mobile: `EXPO_PUBLIC_API_URL` only.

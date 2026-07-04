@@ -47,39 +47,47 @@ export function setupNotificationHandler() {
   });
 }
 
-/** Pulls the orderId out of a notification's data payload, if present. */
-function orderIdFrom(content: { data?: Record<string, unknown> | null }): string | null {
+export interface OrderTap {
+  orderId: string;
+  /** True when the notification was a chat message, so the caller should also open the chat sheet. */
+  openChat: boolean;
+}
+
+/** Pulls the orderId (and notification type) out of a notification's data payload, if present. */
+function orderTapFrom(content: { data?: Record<string, unknown> | null }): OrderTap | null {
   const orderId = content.data?.orderId;
-  return typeof orderId === "string" && orderId.length > 0 ? orderId : null;
+  if (typeof orderId !== "string" || orderId.length === 0) return null;
+  return { orderId, openChat: content.data?.type === "chat" };
 }
 
 /**
  * Subscribes to notification taps. When the user taps an order notification we
- * hand the orderId back so the caller can deep-link to the order. Returns an
- * unsubscribe function; no-ops (and returns a noop) inside Expo Go.
+ * hand the orderId (and whether it was a chat message) back so the caller can
+ * deep-link to the order. Returns an unsubscribe function; no-ops (and returns
+ * a noop) inside Expo Go.
  */
 export function addOrderTapListener(
-  onOrder: (orderId: string) => void,
+  onOrder: (tap: OrderTap) => void,
 ): () => void {
   const Notifications = loadNotifications();
   if (!Notifications) return () => {};
 
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const orderId = orderIdFrom(response.notification.request.content);
-    if (orderId) onOrder(orderId);
+    const tap = orderTapFrom(response.notification.request.content);
+    if (tap) onOrder(tap);
   });
   return () => sub.remove();
 }
 
 /**
  * If the app was cold-started by tapping an order notification, returns that
- * orderId once; otherwise null. Lets the caller navigate after launch.
+ * tap once; otherwise null. Lets the caller navigate after launch.
  */
-export async function getInitialOrderTap(): Promise<string | null> {
+export async function getInitialOrderTap(): Promise<OrderTap | null> {
   const Notifications = loadNotifications();
   if (!Notifications) return null;
   const response = await Notifications.getLastNotificationResponseAsync();
-  return response ? orderIdFrom(response.notification.request.content) : null;
+  return response ? orderTapFrom(response.notification.request.content) : null;
 }
 
 /**

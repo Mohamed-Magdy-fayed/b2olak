@@ -110,6 +110,7 @@ function AddItemDialog({
         onCreated();
         setOpen(false);
       },
+      onError: () => toast.error(String(t("errors.unknown"))),
     }),
   );
 
@@ -248,6 +249,7 @@ export function ItemsTable() {
         void invalidateList();
         setEditForm(null);
       },
+      onError: () => toast.error(String(t("errors.unknown"))),
     }),
   );
 

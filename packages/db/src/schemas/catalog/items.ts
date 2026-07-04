@@ -13,12 +13,13 @@ import { UsersTable } from "../auth/users";
 import { CategoriesTable } from "./categories";
 import { ItemAliasesTable } from "./item-aliases";
 import { ItemUnitsTable } from "./item-units";
+import { UnitsTable } from "./units";
 
 export const itemStatusValues = ["approved", "pending_review", "merged"] as const;
 export type ItemStatus = (typeof itemStatusValues)[number];
 export const itemStatusEnum = pgEnum("item_status", itemStatusValues);
 
-export const itemSourceValues = ["seed", "customer", "admin"] as const;
+export const itemSourceValues = ["seed", "customer", "admin", "ai_recipe"] as const;
 export type ItemSource = (typeof itemSourceValues)[number];
 export const itemSourceEnum = pgEnum("item_source", itemSourceValues);
 
@@ -42,6 +43,9 @@ export const ItemsTable = pgTable(
     status: itemStatusEnum().notNull().default("pending_review"),
     mergedIntoItemId: uuid().references((): AnyPgColumn => ItemsTable.id),
     source: itemSourceEnum().notNull().default("customer"),
+    /** Dedup-pipeline AI hints for the review queue (docs/05 stage 3). */
+    aiSuggestedCategoryId: uuid().references(() => CategoriesTable.id),
+    aiSuggestedUnitId: uuid().references(() => UnitsTable.id),
     createdByUserId: uuid().references(() => UsersTable.id),
     ...auditColumns,
   },

@@ -55,7 +55,11 @@ export default function DriverHome() {
               {t("mobile.driverPendingTitle")}
             </Text>
             <Text className="text-center text-muted-foreground">
-              {t("mobile.driverPendingBody")}
+              {t(
+                me?.notificationChannel === "push"
+                  ? "mobile.driverPendingBodyPush"
+                  : "mobile.driverPendingBodyWhatsapp"
+              )}
             </Text>
           </Card>
         </View>

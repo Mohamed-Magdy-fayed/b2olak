@@ -18,7 +18,7 @@ dedup pipeline, security model, i18n strategy, and the build roadmap.
 | `packages/db` | Drizzle + Neon Postgres (migrations + seed) |
 | `packages/auth` | Redis sessions (web cookie OR mobile bearer), scrypt, WhatsApp OTP |
 | `packages/i18n` | Shared EN/AR dictionaries + typed `t()` for web and native |
-| `packages/integrations` | Wapilot WhatsApp, Firebase Storage, Upstash Redis, Inngest jobs, Claude (item dedup) |
+| `packages/integrations` | Wapilot WhatsApp, Firebase Storage, Upstash Redis, Inngest jobs, Gemini (item dedup) |
 | `packages/validators` | Zod schemas, Arabic-aware text normalization, order status machine (unit-tested) |
 | `packages/ui` / `theme` | shadcn/ui components + shared design tokens |
 

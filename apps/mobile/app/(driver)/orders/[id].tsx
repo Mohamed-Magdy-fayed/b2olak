@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { formatQty, isMoneyKind } from "@workspace/validators/units";
+import { ACTIVE_ORDER_STATUSES } from "@workspace/validators/order-status";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,6 +19,10 @@ import { useTranslation } from "@/lib/i18n";
 import { useTRPC } from "@/lib/trpc";
 import { KeyboardAwareScreen } from "@/components/ui/keyboard-screen";
 import { unitAvgPriceHint } from "@/components/item-utils";
+import { AppBottomSheet } from "@/components/ui/bottom-sheet";
+import { ChatMessage } from "@/components/ui/chat-message";
+import { ChatMessageList } from "@/components/ui/chat-message-list";
+import { ChatInput } from "@/components/ui/chat-input";
 
 /** One screen drives the whole fulfillment journey (D3→D5) by order status. */
 export default function DriverOrderScreen() {
@@ -31,10 +36,58 @@ export default function DriverOrderScreen() {
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [collecting, setCollecting] = useState(false);
   const [cashCollected, setCashCollected] = useState("");
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessage, setChatMessage] = useState("");
   const priceInputRefs = useRef<Record<string, any>>({});
 
   const orderOptions = trpc.orders.byId.queryOptions({ orderId: id! });
-  const { data: order, isLoading, isRefetching } = useQuery({ ...orderOptions, enabled: !!id });
+  const { data: order, isLoading, isRefetching } = useQuery({
+    ...orderOptions,
+    enabled: !!id,
+    // While the customer's edit window is open, poll so the driver sees the
+    // remove/replace land without a manual pull-to-refresh.
+    refetchInterval: (query) => (query.state.data?.editUnlockedAt ? 5_000 : false),
+  });
+
+  const chatOptions = trpc.orderChat.list.queryOptions({ orderId: id! });
+  const { data: chatMessages } = useQuery({
+    ...chatOptions,
+    enabled: !!id && !!order && order.status !== "cancelled",
+    // This screen's order query only polls for the edit window (above); chat
+    // gets its own independent poll while the order is still active.
+    refetchInterval: () =>
+      order && ACTIVE_ORDER_STATUSES.includes(order.status) ? 5_000 : false,
+  });
+  const sendMessage = useMutation(
+    trpc.orderChat.send.mutationOptions({
+      // Show the message instantly instead of waiting on the round-trip; roll
+      // back and restore the draft text if the server rejects it.
+      onMutate: async (vars) => {
+        await queryClient.cancelQueries({ queryKey: chatOptions.queryKey });
+        const prev = queryClient.getQueryData(chatOptions.queryKey);
+        const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        queryClient.setQueryData(chatOptions.queryKey, (old) => [
+          ...(old ?? []),
+          {
+            id: optimisticId,
+            senderId: "",
+            senderRole: "driver" as const,
+            body: vars.body,
+            createdAt: new Date(),
+            isOwn: true as const,
+          },
+        ]);
+        setChatMessage("");
+        return { prev };
+      },
+      onError: (err, vars, ctx) => {
+        if (ctx?.prev) queryClient.setQueryData(chatOptions.queryKey, ctx.prev);
+        setChatMessage(vars.body);
+        appAlert(t("common.error"), err.message);
+      },
+      onSettled: () => void queryClient.invalidateQueries({ queryKey: chatOptions.queryKey }),
+    }),
+  );
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: orderOptions.queryKey });
@@ -75,6 +128,24 @@ export default function DriverOrderScreen() {
           queryClient.setQueryData(orderOptions.queryKey, context.previous);
         }
       },
+    }),
+  );
+  const setEditAllowed = useMutation(
+    trpc.driver.setEditAllowed.mutationOptions({
+      onMutate: async (vars) => {
+        await queryClient.cancelQueries({ queryKey: orderOptions.queryKey });
+        const previous = queryClient.getQueryData(orderOptions.queryKey);
+        queryClient.setQueryData(orderOptions.queryKey, (old) =>
+          old ? { ...old, editUnlockedAt: vars.allowed ? new Date() : null } : old,
+        );
+        return { previous };
+      },
+      onError: (_err, _vars, context) => {
+        if (context?.previous) {
+          queryClient.setQueryData(orderOptions.queryKey, context.previous);
+        }
+      },
+      onSettled: invalidate,
     }),
   );
   // Per-line edits update the cache optimistically so the row flips instantly;
@@ -317,7 +388,7 @@ export default function DriverOrderScreen() {
               <Button
                 label={t("driver.startShopping")}
                 loading={startShopping.isPending}
-                disabled={isRefetching || isLoading}
+                disabled={isLoading}
                 onPress={() => startShopping.mutate({ orderId: order.id })}
               />
             ) : null}
@@ -325,7 +396,7 @@ export default function DriverOrderScreen() {
               <Button
                 label={t("driver.doneShopping")}
                 loading={doneShopping.isPending}
-                disabled={isRefetching || isLoading || updateLine.isPending || order.items.some(item => item.status === "pending")}
+                disabled={isLoading || updateLine.isPending || order.items.some(item => item.status === "pending")}
                 onPress={() => doneShopping.mutate({ orderId: order.id })}
               />
             ) : null}
@@ -333,7 +404,7 @@ export default function DriverOrderScreen() {
               <Button
                 label={t("driver.startDelivery")}
                 loading={startDelivery.isPending}
-                disabled={isRefetching || isLoading}
+                disabled={isLoading}
                 onPress={() => startDelivery.mutate({ orderId: order.id })}
               />
             ) : null}
@@ -341,7 +412,7 @@ export default function DriverOrderScreen() {
               <Button
                 label={t("driver.markDelivered")}
                 loading={markDelivered.isPending}
-                disabled={isRefetching || isLoading}
+                disabled={isLoading}
                 onPress={() => setCollecting(true)}
               />
             ) : null}
@@ -369,15 +440,28 @@ export default function DriverOrderScreen() {
               </Text>
             </View>
           ) : null}
-          <Pressable
-            className="h-10 flex-row items-center justify-center gap-2 rounded-2xl border border-border px-4 active:opacity-80"
-            onPress={() => void Linking.openURL(`tel:${order.contactPhone}`)}
-          >
-            <Ionicons name="call-outline" size={16} color="#C9A227" />
-            <Text className="text-sm font-medium text-foreground">
-              {t("driver.callCustomer")}
-            </Text>
-          </Pressable>
+          <View className="flex-row gap-2">
+            <Pressable
+              className="h-10 flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-border px-4 active:opacity-80"
+              onPress={() => void Linking.openURL(`tel:${order.contactPhone}`)}
+            >
+              <Ionicons name="call-outline" size={16} color="#C9A227" />
+              <Text className="text-sm font-medium text-foreground">
+                {t("driver.callCustomer")}
+              </Text>
+            </Pressable>
+            {order.status !== "cancelled" ? (
+              <Pressable
+                className="h-10 flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-border px-4 active:opacity-80"
+                onPress={() => setChatOpen(true)}
+              >
+                <Ionicons name="chatbubble-outline" size={16} color="#C9A227" />
+                <Text className="text-sm font-medium text-foreground">
+                  {t("chat.openChat")}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </Card>
 
         {/* item checklist */}
@@ -446,6 +530,17 @@ export default function DriverOrderScreen() {
                 ) : null}
                 {shoppingMode ? (
                   <View className="gap-1">
+                    {(() => {
+                      const avg = unitAvgPriceHint({
+                        avgPrice: line.marketAvgPrice,
+                        sampleCount: line.marketSampleCount,
+                      });
+                      return avg ? (
+                        <Text className="text-xs text-muted-foreground">
+                          {t("driver.marketAvg", { price: avg })}
+                        </Text>
+                      ) : null;
+                    })()}
                     <View className="flex-row items-center gap-2">
                       <Input
                         ref={(el) => {
@@ -493,17 +588,6 @@ export default function DriverOrderScreen() {
                         <Ionicons name="close" size={22} color="#F5F2EC" />
                       </Pressable>
                     </View>
-                    {(() => {
-                      const avg = unitAvgPriceHint({
-                        avgPrice: line.marketAvgPrice,
-                        sampleCount: line.marketSampleCount,
-                      });
-                      return avg ? (
-                        <Text className="text-xs text-muted-foreground">
-                          {t("driver.marketAvg", { price: avg })}
-                        </Text>
-                      ) : null;
-                    })()}
                     {lineErrors[line.id] ? (
                       <View className="flex-row items-center gap-1.5">
                         <Ionicons
@@ -522,6 +606,33 @@ export default function DriverOrderScreen() {
             );
           })}
 
+          {order.status === "shopping" &&
+            order.items.some((item) => item.status === "unavailable") ? (
+            order.editUnlockedAt ? (
+              <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-warning/10 px-3 py-2.5">
+                <Text className="flex-1 text-sm font-medium text-warning">
+                  {t("driver.editAllowedWaiting")}
+                </Text>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() => setEditAllowed.mutate({ orderId: order.id, allowed: false })}
+                >
+                  <Ionicons name="close-circle-outline" size={20} color="#E5A33D" />
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                className="flex-row items-center justify-center gap-2 rounded-2xl border border-primary px-3 py-2.5 active:opacity-70"
+                onPress={() => setEditAllowed.mutate({ orderId: order.id, allowed: true })}
+              >
+                <Ionicons name="create-outline" size={16} color="#C9A227" />
+                <Text className="text-sm font-semibold text-primary">
+                  {t("driver.allowEdit")}
+                </Text>
+              </Pressable>
+            )
+          ) : null}
+
           {/* COD totals */}
           <View className="gap-2 border-t border-border pt-3">
             <View className="flex-row items-center justify-between">
@@ -538,6 +649,16 @@ export default function DriverOrderScreen() {
                 {order.deliveryFee} EGP
               </Text>
             </View>
+            {Number(order.walletApplied) > 0 ? (
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm text-muted-foreground">
+                  {t("shop.walletApplied")}
+                </Text>
+                <Text className="text-sm text-success">
+                  -{order.walletApplied} EGP
+                </Text>
+              </View>
+            ) : null}
             <View className="mt-1 flex-row items-center justify-between rounded-xl bg-primary/10 px-3 py-2.5">
               <Text className="font-semibold text-foreground">
                 {t("driver.codToCollect")}
@@ -612,6 +733,43 @@ export default function DriverOrderScreen() {
           </Card>
         ) : null}
       </View>
+
+      <AppBottomSheet
+        visible={chatOpen}
+        onClose={() => setChatOpen(false)}
+        title={t("chat.title")}
+        avoid="inset"
+        footer={
+          <ChatInput
+            value={chatMessage}
+            onChangeText={setChatMessage}
+            onSend={() => sendMessage.mutate({ orderId: order.id, body: chatMessage.trim() })}
+            placeholder={t("chat.placeholder")}
+          />
+        }
+      >
+        <ChatMessageList itemCount={chatMessages?.length ?? 0} visible={chatOpen}>
+          {chatMessages?.length === 0 ? (
+            <Text className="text-center text-sm text-muted-foreground">{t("chat.empty")}</Text>
+          ) : null}
+          {chatMessages?.map((message) => (
+            <ChatMessage
+              key={message.id}
+              body={message.body}
+              align={message.isOwn ? "own" : "other"}
+              senderInitial={
+                message.isOwn
+                  ? undefined
+                  : (message.senderRole === "customer" ? t("chat.customer") : t("chat.driver")).charAt(0)
+              }
+              timestamp={new Date(message.createdAt).toLocaleTimeString(undefined, {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            />
+          ))}
+        </ChatMessageList>
+      </AppBottomSheet>
     </KeyboardAwareScreen>
   );
 }

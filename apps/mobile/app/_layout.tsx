@@ -21,12 +21,13 @@ import {
 import { getActiveAccount, getToken } from "@/lib/session"
 import { ApiProvider, useTRPC } from "@/lib/trpc"
 
-/** Routes a tapped order notification to the right order screen for the role. */
-async function openOrder(orderId: string) {
+/** Routes a tapped order notification to the right screen for the role — the
+ *  dedicated chat page for a chat message, the order detail screen otherwise. */
+async function openOrder(orderId: string, openChat = false) {
   const account = await getActiveAccount()
   if (!account) return
   const base = account.role === "driver" ? "/(driver)" : "/(customer)"
-  router.push(`${base}/orders/${orderId}` as never)
+  router.push(`${base}/${openChat ? "chat" : "orders"}/${orderId}` as never)
 }
 
 setupNotificationHandler()
@@ -56,10 +57,10 @@ function PushSync() {
   // Deep-link order notifications: taps while running, and a cold start launched
   // by tapping a notification.
   useEffect(() => {
-    void getInitialOrderTap().then((orderId) => {
-      if (orderId) void openOrder(orderId)
+    void getInitialOrderTap().then((tap) => {
+      if (tap) void openOrder(tap.orderId, tap.openChat)
     })
-    const unsubscribe = addOrderTapListener((orderId) => void openOrder(orderId))
+    const unsubscribe = addOrderTapListener((tap) => void openOrder(tap.orderId, tap.openChat))
     return unsubscribe
   }, [])
 

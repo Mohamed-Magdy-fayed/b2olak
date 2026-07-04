@@ -513,7 +513,7 @@ export const adminCatalogRouter = createTRPCRouter({
               nameEn: input.nameEn,
               nameAr: input.nameAr,
               imageUrl: input.imageUrl ?? null,
-              normalizedEn: normalizeText(input.nameEn),
+              normalizedEn: input.nameEn ? normalizeText(input.nameEn) : null,
               normalizedAr: normalizeText(input.nameAr),
               status: "approved",
               source: "admin",
@@ -553,8 +553,12 @@ export const adminCatalogRouter = createTRPCRouter({
             .update(ItemsTable)
             .set({
               ...changes,
-              ...(changes.nameEn
-                ? { normalizedEn: normalizeText(changes.nameEn) }
+              ...("nameEn" in changes
+                ? {
+                    normalizedEn: changes.nameEn
+                      ? normalizeText(changes.nameEn)
+                      : null,
+                  }
                 : {}),
               ...(changes.nameAr
                 ? { normalizedAr: normalizeText(changes.nameAr) }

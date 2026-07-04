@@ -1,25 +1,35 @@
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import type { Db } from "@workspace/db/client";
 import { UsersTable } from "@workspace/db/schemas/auth/users";
 import { AddressesTable } from "@workspace/db/schemas/orders/addresses";
 import { ItemPriceStatsTable } from "@workspace/db/schemas/catalog/item-price-stats";
 import { ItemUnitsTable } from "@workspace/db/schemas/catalog/item-units";
-import { ItemsTable } from "@workspace/db/schemas/catalog/items";
 import { UnitsTable } from "@workspace/db/schemas/catalog/units";
 import { inngest } from "@workspace/integrations/inngest/client";
 import { getDeliveryFeeEgp } from "../lib/settings";
 import { applyTransition } from "../lib/order-transitions";
+import { resolveOrderLines } from "../lib/order-items";
 import { OrderItemsTable } from "@workspace/db/schemas/orders/order-items";
 import { OrderStatusEventsTable } from "@workspace/db/schemas/orders/order-status-events";
 import { OrdersTable } from "@workspace/db/schemas/orders/orders";
 import {
+  canCustomerEditDuringShopping,
   canCustomerEditItems,
   canTransition,
+  CUSTOMER_EDITABLE_STATUSES,
+  type OrderStatus,
 } from "@workspace/validators/order-status";
-import { cancelOrderSchema, placeOrderSchema } from "@workspace/validators/orders";
+import {
+  addItemSchema,
+  cancelOrderSchema,
+  placeOrderSchema,
+  removeItemSchema,
+  submitShoppingEditsSchema,
+  swapItemSchema,
+  updateItemQtySchema,
+} from "@workspace/validators/orders";
 
 import {
   createTRPCRouter,
@@ -28,32 +38,44 @@ import {
 } from "../init";
 import { getLimiter } from "../ratelimit";
 
-/** Resolve a merged item to its canonical target (follows one merge hop). */
-async function resolveItemIds(db: Db, itemIds: string[]) {
-  const items = await db.query.ItemsTable.findMany({
-    where: and(inArray(ItemsTable.id, itemIds), isNull(ItemsTable.deletedAt)),
+type EditScope = "full" | "shoppingEdit" | "none";
+
+/**
+ * "full" (placed/assigned, pre-shopping): any line, no restrictions.
+ * "shoppingEdit" (driver opened the window mid-shopping): same add/remove/
+ * replace operations, but callers additionally restrict to `pending`/
+ * `unavailable` lines — a `found`/`substituted` line means the driver already
+ * paid for it in-store, so it stays locked.
+ */
+function editScopeFor(order: { status: OrderStatus; editUnlockedAt: Date | null }): EditScope {
+  if (canCustomerEditItems(order.status)) return "full";
+  if (canCustomerEditDuringShopping(order.status, order.editUnlockedAt)) return "shoppingEdit";
+  return "none";
+}
+
+async function countOrderItems(db: Parameters<typeof applyTransition>[0], orderId: string) {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(OrderItemsTable)
+    .where(eq(OrderItemsTable.orderId, orderId));
+  return row?.count ?? 0;
+}
+
+/** Load an order scoped to its owning customer, or throw NOT_FOUND. */
+async function ownedOrderForEdit(
+  db: Parameters<typeof applyTransition>[0],
+  orderId: string,
+  customerId: string,
+) {
+  const order = await db.query.OrdersTable.findFirst({
+    where: and(
+      eq(OrdersTable.id, orderId),
+      eq(OrdersTable.customerId, customerId),
+      isNull(OrdersTable.deletedAt),
+    ),
   });
-
-  const mergedTargetIds = items
-    .filter((i) => i.status === "merged" && i.mergedIntoItemId)
-    .map((i) => i.mergedIntoItemId!);
-
-  const targets =
-    mergedTargetIds.length > 0
-      ? await db.query.ItemsTable.findMany({
-          where: inArray(ItemsTable.id, mergedTargetIds),
-        })
-      : [];
-  const targetMap = new Map(targets.map((t) => [t.id, t]));
-
-  const map = new Map(items.map((item) => [item.id, item]));
-  for (const item of items) {
-    if (item.status === "merged" && item.mergedIntoItemId) {
-      const target = targetMap.get(item.mergedIntoItemId);
-      if (target) map.set(item.id, target);
-    }
-  }
-  return map;
+  if (!order) throw new TRPCError({ code: "NOT_FOUND" });
+  return order;
 }
 
 export const ordersRouter = createTRPCRouter({
@@ -100,61 +122,10 @@ export const ordersRouter = createTRPCRouter({
         throw new TRPCError({ code: "BAD_REQUEST", message: "orders.addressNotFound" });
       }
 
-      const [itemMap, deliveryFee] = await Promise.all([
-        resolveItemIds(ctx.db, input.items.map((line) => line.itemId)),
+      const [resolvedLines, deliveryFee] = await Promise.all([
+        resolveOrderLines(ctx.db, input.items),
         getDeliveryFeeEgp(ctx.db),
       ]);
-      for (const line of input.items) {
-        if (!itemMap.has(line.itemId)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "orders.itemNotFound" });
-        }
-      }
-
-      // Security: a unit may only be ordered if it is linked to the (canonical)
-      // item — EXCEPT money-kind units ("EGP worth"), which are offered on every
-      // item and so are allowed globally. Build (itemId:unitId) → {code, kind}
-      // for the snapshot, then reject any line whose unit isn't allowed.
-      const canonicalIds = [
-        ...new Set([...itemMap.values()].map((item) => item.id)),
-      ];
-      const [links, moneyUnits] = await Promise.all([
-        ctx.db.query.ItemUnitsTable.findMany({
-          where: inArray(ItemUnitsTable.itemId, canonicalIds),
-          with: { unit: { columns: { code: true, kind: true } } },
-        }),
-        ctx.db.query.UnitsTable.findMany({
-          where: and(
-            eq(UnitsTable.kind, "money"),
-            eq(UnitsTable.isActive, true),
-            isNull(UnitsTable.deletedAt),
-          ),
-          columns: { id: true, code: true, kind: true },
-        }),
-      ]);
-      const unitInfoByKey = new Map(
-        links.map((link) => [
-          `${link.itemId}:${link.unitId}`,
-          { code: link.unit.code, kind: link.unit.kind },
-        ]),
-      );
-      const moneyUnitById = new Map(
-        moneyUnits.map((u) => [u.id, { code: u.code, kind: u.kind }]),
-      );
-      const unitInfoForLine = (line: { itemId: string; unitId: string }) => {
-        const item = itemMap.get(line.itemId)!;
-        const info =
-          unitInfoByKey.get(`${item.id}:${line.unitId}`) ??
-          moneyUnitById.get(line.unitId);
-        if (!info) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: "orders.unitNotAllowed",
-          });
-        }
-        return info;
-      };
-      // Validate up-front so a bad line fails before we open the transaction.
-      for (const line of input.items) unitInfoForLine(line);
 
       const result = await ctx.db.transaction(async (tx) => {
         const [order] = await tx
@@ -180,21 +151,17 @@ export const ordersRouter = createTRPCRouter({
         if (!order) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
         await tx.insert(OrderItemsTable).values(
-          input.items.map((line) => {
-            const item = itemMap.get(line.itemId)!;
-            const unit = unitInfoForLine(line);
-            return {
-              orderId: order.id,
-              itemId: item.id,
-              nameSnapshotEn: item.nameEn,
-              nameSnapshotAr: item.nameAr,
-              qty: String(line.qty),
-              unit: unit.code,
-              unitKind: unit.kind,
-              customerNote: line.note,
-              createdBy: ctx.session.user.id,
-            };
-          }),
+          resolvedLines.map((line, i) => ({
+            orderId: order.id,
+            itemId: line.item.id,
+            nameSnapshotEn: line.item.nameEn,
+            nameSnapshotAr: line.item.nameAr,
+            qty: String(input.items[i]!.qty),
+            unit: line.unitCode,
+            unitKind: line.unitKind,
+            customerNote: input.items[i]!.note,
+            createdBy: ctx.session.user.id,
+          })),
         );
 
         await tx.insert(OrderStatusEventsTable).values({
@@ -253,6 +220,24 @@ export const ordersRouter = createTRPCRouter({
       };
     }),
 
+  /**
+   * The customer's most recent still-editable order (placed/assigned), if
+   * any — lets the catalog-browsing add-to-cart sheet offer "add to that
+   * order instead" without every screen having to know order state.
+   */
+  myEditableOrder: customerProcedure.query(async ({ ctx }) => {
+    const order = await ctx.db.query.OrdersTable.findFirst({
+      where: and(
+        eq(OrdersTable.customerId, ctx.session.user.id),
+        inArray(OrdersTable.status, CUSTOMER_EDITABLE_STATUSES),
+        isNull(OrdersTable.deletedAt),
+      ),
+      orderBy: [desc(OrdersTable.createdAt)],
+      columns: { id: true, orderNumber: true },
+    });
+    return order ?? null;
+  }),
+
   byId: protectedProcedure
     .input(z.object({ orderId: z.uuid() }))
     .query(async ({ ctx, input }) => {
@@ -261,7 +246,10 @@ export const ordersRouter = createTRPCRouter({
         with: {
           items: true,
           statusEvents: true,
-          driver: { columns: { id: true, name: true, phone: true } },
+          driver: {
+            columns: { id: true, name: true, phone: true },
+            with: { driverProfile: { columns: { vehiclePlate: true } } },
+          },
         },
       });
       if (!order) throw new TRPCError({ code: "NOT_FOUND" });
@@ -530,6 +518,201 @@ export const ordersRouter = createTRPCRouter({
           extra: { cancelledBy: "customer", cancelReason: input.reason },
         },
       );
+
+      return { ok: true as const };
+    }),
+
+  /**
+   * Add a line to an order that's still editable (full scope, or a
+   * driver-granted shopping-edit window). If the item is already on the
+   * order, its qty/unit/note are updated in place instead — mirrors the
+   * mobile cart's `add` semantics. New lines always start `pending`, so a
+   * line added mid-shopping just re-enters the driver's checklist.
+   */
+  addItem: customerProcedure
+    .input(addItemSchema)
+    .mutation(async ({ ctx, input }) => {
+      const order = await ownedOrderForEdit(ctx.db, input.orderId, ctx.session.user.id);
+      if (editScopeFor(order) === "none") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.itemsLocked" });
+      }
+
+      const [resolved] = await resolveOrderLines(ctx.db, [
+        { itemId: input.itemId, unitId: input.unitId },
+      ]);
+      const { item, unitCode, unitKind } = resolved!;
+
+      const existing = await ctx.db.query.OrderItemsTable.findFirst({
+        where: and(eq(OrderItemsTable.orderId, order.id), eq(OrderItemsTable.itemId, item.id)),
+        columns: { id: true },
+      });
+
+      if (existing) {
+        await ctx.db
+          .update(OrderItemsTable)
+          .set({
+            qty: String(input.qty),
+            unit: unitCode,
+            unitKind,
+            customerNote: input.note,
+            updatedBy: ctx.session.user.id,
+          })
+          .where(eq(OrderItemsTable.id, existing.id));
+      } else {
+        await ctx.db.insert(OrderItemsTable).values({
+          orderId: order.id,
+          itemId: item.id,
+          nameSnapshotEn: item.nameEn,
+          nameSnapshotAr: item.nameAr,
+          qty: String(input.qty),
+          unit: unitCode,
+          unitKind,
+          customerNote: input.note,
+          createdBy: ctx.session.user.id,
+        });
+      }
+
+      return { ok: true as const };
+    }),
+
+  /** Change a line's quantity (full scope only). `qty <= 0` removes the line. */
+  updateItemQty: customerProcedure
+    .input(updateItemQtySchema)
+    .mutation(async ({ ctx, input }) => {
+      const order = await ownedOrderForEdit(ctx.db, input.orderId, ctx.session.user.id);
+      if (editScopeFor(order) !== "full") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.itemsLocked" });
+      }
+
+      const line = await ctx.db.query.OrderItemsTable.findFirst({
+        where: and(eq(OrderItemsTable.id, input.orderItemId), eq(OrderItemsTable.orderId, order.id)),
+        columns: { id: true },
+      });
+      if (!line) throw new TRPCError({ code: "NOT_FOUND" });
+
+      if (input.qty <= 0) {
+        const count = await countOrderItems(ctx.db, order.id);
+        if (count <= 1) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "orders.cannotRemoveLastItem" });
+        }
+        await ctx.db.delete(OrderItemsTable).where(eq(OrderItemsTable.id, line.id));
+        return { ok: true as const };
+      }
+
+      await ctx.db
+        .update(OrderItemsTable)
+        .set({ qty: String(input.qty), updatedBy: ctx.session.user.id })
+        .where(eq(OrderItemsTable.id, line.id));
+      return { ok: true as const };
+    }),
+
+  /**
+   * Remove a line. Full scope: any line. Shopping-edit scope (driver opened
+   * the window during shopping): only a `pending`/`unavailable` line — one
+   * the driver already marked `found`/`substituted` stays locked (they've
+   * already paid for it in-store). Doesn't close the window — the customer
+   * may keep editing until they call `submitShoppingEdits`.
+   */
+  removeItem: customerProcedure
+    .input(removeItemSchema)
+    .mutation(async ({ ctx, input }) => {
+      const order = await ownedOrderForEdit(ctx.db, input.orderId, ctx.session.user.id);
+      const scope = editScopeFor(order);
+      if (scope === "none") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.itemsLocked" });
+      }
+
+      const line = await ctx.db.query.OrderItemsTable.findFirst({
+        where: and(eq(OrderItemsTable.id, input.orderItemId), eq(OrderItemsTable.orderId, order.id)),
+        columns: { id: true, status: true },
+      });
+      if (!line) throw new TRPCError({ code: "NOT_FOUND" });
+      if (scope === "shoppingEdit" && line.status !== "pending" && line.status !== "unavailable") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.lineNotFlagged" });
+      }
+
+      const count = await countOrderItems(ctx.db, order.id);
+      if (count <= 1) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.cannotRemoveLastItem" });
+      }
+
+      await ctx.db.delete(OrderItemsTable).where(eq(OrderItemsTable.id, line.id));
+
+      return { ok: true as const };
+    }),
+
+  /**
+   * Replace a `pending`/`unavailable` line with a different item — available
+   * in full scope (any line) or once the driver opens the shopping-edit
+   * window. Resets the line's status to `pending` so it (re-)enters the
+   * shopping checklist. Doesn't close the window on its own.
+   */
+  swapItem: customerProcedure
+    .input(swapItemSchema)
+    .mutation(async ({ ctx, input }) => {
+      const order = await ownedOrderForEdit(ctx.db, input.orderId, ctx.session.user.id);
+      const scope = editScopeFor(order);
+      if (scope === "none") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.itemsLocked" });
+      }
+
+      const line = await ctx.db.query.OrderItemsTable.findFirst({
+        where: and(eq(OrderItemsTable.id, input.orderItemId), eq(OrderItemsTable.orderId, order.id)),
+        columns: { id: true, status: true },
+      });
+      if (!line) throw new TRPCError({ code: "NOT_FOUND" });
+      if (scope === "shoppingEdit" && line.status !== "pending" && line.status !== "unavailable") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.lineNotFlagged" });
+      }
+
+      const [resolved] = await resolveOrderLines(ctx.db, [
+        { itemId: input.itemId, unitId: input.unitId },
+      ]);
+      const { item, unitCode, unitKind } = resolved!;
+
+      await ctx.db
+        .update(OrderItemsTable)
+        .set({
+          itemId: item.id,
+          nameSnapshotEn: item.nameEn,
+          nameSnapshotAr: item.nameAr,
+          qty: String(input.qty),
+          unit: unitCode,
+          unitKind,
+          customerNote: input.note,
+          status: "pending",
+          actualUnitPrice: null,
+          actualLineTotal: null,
+          updatedBy: ctx.session.user.id,
+        })
+        .where(eq(OrderItemsTable.id, line.id));
+
+      return { ok: true as const };
+    }),
+
+  /**
+   * Closes the driver-granted shopping-edit window once the customer is done
+   * making changes, and notifies the driver so they can pick up every edit
+   * at once instead of one at a time.
+   */
+  submitShoppingEdits: customerProcedure
+    .input(submitShoppingEditsSchema)
+    .mutation(async ({ ctx, input }) => {
+      const order = await ownedOrderForEdit(ctx.db, input.orderId, ctx.session.user.id);
+      if (editScopeFor(order) !== "shoppingEdit") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "orders.itemsLocked" });
+      }
+
+      await ctx.db
+        .update(OrdersTable)
+        .set({ editUnlockedAt: null, updatedBy: ctx.session.user.id })
+        .where(eq(OrdersTable.id, order.id));
+
+      try {
+        await inngest.send({ name: "order/edit.applied", data: { orderId: order.id } });
+      } catch {
+        // notifications are best-effort
+      }
 
       return { ok: true as const };
     }),

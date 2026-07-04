@@ -36,7 +36,7 @@ const visibleItem = and(
   ne(ItemsTable.status, "merged"),
 );
 
-type CatalogUnit = {
+export type CatalogUnit = {
   id: string;
   code: string;
   nameEn: string;
@@ -68,7 +68,7 @@ function activeMoneyUnits(db: Context["db"]) {
  * Active money units are appended to every item so "buy X EGP worth" is always
  * available; they never become the default.
  */
-async function attachUnits<T extends { id: string }>(
+export async function attachUnits<T extends { id: string }>(
   db: Context["db"],
   items: T[],
 ): Promise<(T & { units: CatalogUnit[]; defaultUnit: string | null })[]> {

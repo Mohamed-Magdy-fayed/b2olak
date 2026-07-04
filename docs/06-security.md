@@ -17,7 +17,7 @@ hardening afterthought. This doc is the checklist audited in Phase 9.
 | Catalog spam/poisoning | items.create 10/hr/user, name validation, pending_review default, admin queue, conservative auto-merge |
 | Order spam | orders.place 5/hr/user; suspension switch on users |
 | Injection | Drizzle parameterized queries only; Zod validation on every procedure input; no raw SQL string interpolation (trgm queries use bound params) |
-| Secrets leakage | t3-env per package; `server-only` on secret-bearing modules; mobile bundle contains only `EXPO_PUBLIC_API_URL`; Firebase admin, Wapilot, Anthropic keys server-side only |
+| Secrets leakage | t3-env per package; `server-only` on secret-bearing modules; mobile bundle contains only `EXPO_PUBLIC_API_URL`; Firebase admin, Wapilot, AI provider keys (`AI_API_KEY`) server-side only |
 | Webhook forgery | Inngest signing key verification on `/api/inngest` |
 | XSS | React escaping; no `dangerouslySetInnerHTML` with user content; user-generated text (item names, notes) rendered as text always |
 | CSRF | tRPC mutations are JSON POSTs + SameSite=Lax cookie; no form-encoded state-changing endpoints |
