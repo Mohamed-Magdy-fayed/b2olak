@@ -1,0 +1,1 @@
+ALTER TYPE "public"."item_source" ADD VALUE 'ai_recipe';
