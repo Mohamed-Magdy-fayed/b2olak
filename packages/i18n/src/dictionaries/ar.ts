@@ -54,6 +54,10 @@ const ar = {
     orDivider: "أو",
     staffSignIn: "دخول الموظفين",
     changeNumber: "تغيير الرقم",
+    getCodeOnWhatsapp: "خد الكود بإنك تبعتلنا على واتساب",
+    whatsappCodeHint:
+      "ابعت الرسالة الجاهزة على واتساب من رقم {phone}، وهنرد عليك بالكود.",
+    openWhatsappAgain: "افتح واتساب تاني",
     oauthFailed: "فشل الدخول بجوجل. حاول مرة أخرى.",
     oauthStaffEmail: "البريد ده لحساب موظف — استخدم دخول الموظفين.",
     passkey: {

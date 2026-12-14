@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@workspace/ui/components/card";
 import { egyptianPhoneSchema, otpCodeSchema } from "@workspace/validators/auth";
+import { codeRequestLink } from "@workspace/validators/whatsapp-code";
 
 import { useAppForm } from "@/components/forms/hooks";
 import {
@@ -23,6 +24,10 @@ import {
 import { PasskeyLoginButton } from "./passkey-login-button";
 
 const RESEND_SECONDS = 60;
+
+/** The business number customers message for a code (docs/06-security.md §2a). */
+const CODE_NUMBER =
+  process.env.NEXT_PUBLIC_WHATSAPP_CODE_NUMBER ?? "201271741743";
 
 const OAUTH_ERROR_KEYS = {
   failed: "auth.oauthFailed",
@@ -48,11 +53,13 @@ export function CustomerSignIn({
   next: string | null;
   oauthError: string | null;
 }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [requestPending, startRequest] = useTransition();
   const [verifyPending, startVerify] = useTransition();
 
   const [step, setStep] = useState<"phone" | "code">("phone");
+  // "sent": we sent the code. "whatsapp": the customer messages us for it.
+  const [via, setVia] = useState<"sent" | "whatsapp">("sent");
   const [confirmedPhone, setConfirmedPhone] = useState("");
   const [resendIn, setResendIn] = useState(0);
   const [error, setError] = useState<string | null>(
@@ -94,6 +101,7 @@ export function CustomerSignIn({
       fd.set("phone", phoneVal);
       const result = await requestOtpAction(undefined, fd);
       if (result?.phase === "code") {
+        setVia("sent");
         setConfirmedPhone(result.phone);
         setStep("code");
         setResendIn(RESEND_SECONDS);
@@ -102,6 +110,26 @@ export function CustomerSignIn({
         setError(result.error);
       }
     });
+  }
+
+  const whatsappLink = codeRequestLink(CODE_NUMBER, locale === "en" ? "en" : "ar");
+
+  function openWhatsapp() {
+    window.open(whatsappLink, "_blank", "noopener,noreferrer");
+  }
+
+  function getCodeOnWhatsapp() {
+    // Checked synchronously so the browser still treats the open as a click.
+    const parsed = egyptianPhoneSchema.safeParse(form.getFieldValue("phone"));
+    if (!parsed.success) {
+      void form.validateField("phone", "submit");
+      return;
+    }
+    setError(null);
+    setConfirmedPhone(parsed.data);
+    setVia("whatsapp");
+    setStep("code");
+    openWhatsapp();
   }
 
   return (
@@ -113,7 +141,9 @@ export function CustomerSignIn({
         <CardDescription>
           {step === "phone"
             ? t("auth.customerSignInSubtitle")
-            : t("mobile.codeSentTo", { phone: confirmedPhone })}
+            : via === "whatsapp"
+              ? t("auth.whatsappCodeHint", { phone: confirmedPhone })
+              : t("mobile.codeSentTo", { phone: confirmedPhone })}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -155,6 +185,9 @@ export function CustomerSignIn({
             <Button type="submit" disabled={requestPending}>
               {requestPending ? t("mobile.sending") : t("mobile.sendCode")}
             </Button>
+            <Button type="button" variant="outline" onClick={getCodeOnWhatsapp}>
+              {t("auth.getCodeOnWhatsapp")}
+            </Button>
           </form>
         ) : (
           <div className="flex flex-col gap-4">
@@ -190,17 +223,28 @@ export function CustomerSignIn({
               </Button>
             </form>
             <div className="flex items-center justify-between gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={resendIn > 0 || requestPending}
-                onClick={() => void sendCode()}
-              >
-                {resendIn > 0
-                  ? t("mobile.resendIn", { seconds: resendIn })
-                  : t("mobile.resend")}
-              </Button>
+              {via === "whatsapp" ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={openWhatsapp}
+                >
+                  {t("auth.openWhatsappAgain")}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={resendIn > 0 || requestPending}
+                  onClick={() => void sendCode()}
+                >
+                  {resendIn > 0
+                    ? t("mobile.resendIn", { seconds: resendIn })
+                    : t("mobile.resend")}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
