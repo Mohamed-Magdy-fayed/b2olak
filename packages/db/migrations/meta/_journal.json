@@ -141,6 +141,13 @@
       "when": 1783126291157,
       "tag": "0019_tired_marrow",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797276847766,
+      "tag": "0020_meta_whatsapp_settings",
+      "breakpoints": true
     }
   ]
 }
