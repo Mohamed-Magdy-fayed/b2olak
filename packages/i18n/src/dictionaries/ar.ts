@@ -737,6 +737,8 @@ const ar = {
       metaOtpTemplateLang: "كود لغة القالب",
       metaOtpTemplateHasButton: "القالب فيه زرار نسخ الكود",
       whatsappSaved: "تم حفظ إعدادات واتساب.",
+      whatsappSaveFailed:
+        "لم يتم الحفظ. راجع الحقول: اسم قالب Meta يحتوي على حروف إنجليزية صغيرة وأرقام وشرطة سفلية فقط (مثال sign_in).",
       storeLinks: "روابط متاجر التطبيقات",
       storeLinksHint:
         "تظهر في صفحة الهبوط عند ضبطها. اتركها فارغة لعرض قائمة الانتظار.",

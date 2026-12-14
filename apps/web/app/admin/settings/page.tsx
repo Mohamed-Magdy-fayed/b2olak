@@ -203,6 +203,9 @@ function WhatsappForm({
         onSaved();
         toast.success(String(t("admin.settings.whatsappSaved")));
       },
+      onError: () => {
+        toast.error(String(t("admin.settings.whatsappSaveFailed")));
+      },
     }),
   );
 

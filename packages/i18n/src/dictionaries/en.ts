@@ -743,6 +743,8 @@ const en = {
       metaOtpTemplateLang: "Template language code",
       metaOtpTemplateHasButton: "Template has a copy-code button",
       whatsappSaved: "WhatsApp settings saved.",
+      whatsappSaveFailed:
+        "Couldn't save. Check the fields: a Meta template name uses only lowercase letters, numbers and underscores (for example sign_in).",
       storeLinks: "App store links",
       storeLinksHint:
         "Shown on the landing page once set. Leave empty to show the launch waitlist instead.",
