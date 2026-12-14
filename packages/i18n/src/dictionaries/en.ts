@@ -736,6 +736,12 @@ const en = {
       twilioAccountSid: "Account SID",
       twilioAuthToken: "Auth token",
       twilioFromNumber: "From number",
+      providerMeta: "Meta WhatsApp Cloud API",
+      metaPhoneNumberId: "Phone number ID",
+      metaAccessToken: "Access token",
+      metaOtpTemplate: "Sign-in code template name",
+      metaOtpTemplateLang: "Template language code",
+      metaOtpTemplateHasButton: "Template has a copy-code button",
       whatsappSaved: "WhatsApp settings saved.",
       storeLinks: "App store links",
       storeLinksHint:

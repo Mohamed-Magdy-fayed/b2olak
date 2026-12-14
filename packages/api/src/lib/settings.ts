@@ -196,7 +196,7 @@ export async function getWhatsAppProvider(
     db,
     PROVIDER_CONFIG_KEYS.whatsappProvider,
   );
-  if (value === "wapilot" || value === "twilio" || value === "console") {
+  if (value === "wapilot" || value === "twilio" || value === "meta" || value === "console") {
     return value;
   }
   return null;
@@ -205,14 +205,34 @@ export async function getWhatsAppProvider(
 export async function getWhatsAppCredentialsMasked(db: Db): Promise<{
   wapilot: { configured: boolean };
   twilio: { configured: boolean };
+  meta: {
+    configured: boolean;
+    otpTemplate: string;
+    otpTemplateLang: string;
+    otpTemplateHasButton: boolean;
+  };
 }> {
-  const [wapilotInstance, wapilotToken, twilioSid, twilioAuth] =
-    await Promise.all([
-      getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.wapilotInstanceId),
-      getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.wapilotApiToken),
-      getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.twilioAccountSid),
-      getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.twilioAuthToken),
-    ]);
+  const [
+    wapilotInstance,
+    wapilotToken,
+    twilioSid,
+    twilioAuth,
+    metaId,
+    metaToken,
+    metaTemplate,
+    metaLang,
+    metaButton,
+  ] = await Promise.all([
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.wapilotInstanceId),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.wapilotApiToken),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.twilioAccountSid),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.twilioAuthToken),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.metaPhoneNumberId),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.metaAccessToken),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.metaOtpTemplate),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.metaOtpTemplateLang),
+    getProviderConfigRow(db, PROVIDER_CONFIG_KEYS.metaOtpTemplateHasButton),
+  ]);
 
   return {
     wapilot: {
@@ -224,6 +244,15 @@ export async function getWhatsAppCredentialsMasked(db: Db): Promise<{
       configured:
         !!(twilioSid && decryptCredential(twilioSid)) &&
         !!(twilioAuth && decryptCredential(twilioAuth)),
+    },
+    meta: {
+      configured:
+        !!(metaId && decryptCredential(metaId)) &&
+        !!(metaToken && decryptCredential(metaToken)) &&
+        !!metaTemplate,
+      otpTemplate: metaTemplate ?? "",
+      otpTemplateLang: metaLang ?? "ar",
+      otpTemplateHasButton: metaButton !== "false",
     },
   };
 }
@@ -278,5 +307,31 @@ export async function upsertWhatsappConfig(
         actorId,
       ),
     ]);
+  }
+
+  if (input.meta) {
+    const m = input.meta;
+    const writes = [
+      upsertProviderConfig(db, PROVIDER_CONFIG_KEYS.metaOtpTemplate, m.otpTemplate, actorId),
+      upsertProviderConfig(db, PROVIDER_CONFIG_KEYS.metaOtpTemplateLang, m.otpTemplateLang, actorId),
+      upsertProviderConfig(
+        db,
+        PROVIDER_CONFIG_KEYS.metaOtpTemplateHasButton,
+        String(m.otpTemplateHasButton),
+        actorId,
+      ),
+    ];
+    // Secrets are only overwritten when a new value is typed.
+    if (m.phoneNumberId) {
+      writes.push(
+        upsertProviderConfig(db, PROVIDER_CONFIG_KEYS.metaPhoneNumberId, encryptCredential(m.phoneNumberId), actorId),
+      );
+    }
+    if (m.accessToken) {
+      writes.push(
+        upsertProviderConfig(db, PROVIDER_CONFIG_KEYS.metaAccessToken, encryptCredential(m.accessToken), actorId),
+      );
+    }
+    await Promise.all(writes);
   }
 }

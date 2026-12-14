@@ -8,7 +8,7 @@ import { ProviderConfigTable } from "@workspace/db/schemas/system/provider-confi
 import { decryptCredential } from "./crypto";
 import type { MetaWhatsAppConfig } from "./meta";
 
-export type WhatsAppProvider = "wapilot" | "twilio" | "console";
+export type WhatsAppProvider = "wapilot" | "twilio" | "meta" | "console";
 
 export type WhatsAppConfig =
   | { provider: "wapilot"; instanceId: string; token: string }
@@ -28,6 +28,11 @@ export const PROVIDER_CONFIG_KEYS = {
   twilioAccountSid: "whatsapp_twilio_account_sid",
   twilioAuthToken: "whatsapp_twilio_auth_token",
   twilioFromNumber: "whatsapp_twilio_from_number",
+  metaPhoneNumberId: "whatsapp_meta_phone_number_id",
+  metaAccessToken: "whatsapp_meta_access_token",
+  metaOtpTemplate: "whatsapp_meta_otp_template",
+  metaOtpTemplateLang: "whatsapp_meta_otp_template_lang",
+  metaOtpTemplateHasButton: "whatsapp_meta_otp_template_has_button",
 } as const;
 
 async function getConfigRow(db: Db, key: string): Promise<string | null> {
@@ -43,14 +48,6 @@ async function getConfigRow(db: Db, key: string): Promise<string | null> {
  * Final fallback: console mode in non-production; throws in production.
  */
 export async function getWhatsAppConfig(db: Db): Promise<WhatsAppConfig> {
-  // WHATSAPP_PROVIDER=meta (env) wins over the admin setting, so the Cloud API
-  // can be switched on from Vercel without an admin UI change.
-  if (process.env.WHATSAPP_PROVIDER === "meta") {
-    const meta = getMetaConfigFromEnv();
-    if (meta) return meta;
-    console.warn("[whatsapp] WHATSAPP_PROVIDER=meta but META_WA_* env vars are incomplete — using admin setting.");
-  }
-
   const provider = await getConfigRow(db, PROVIDER_CONFIG_KEYS.whatsappProvider);
 
   if (!provider) {
@@ -110,22 +107,33 @@ export async function getWhatsAppConfig(db: Db): Promise<WhatsAppConfig> {
     return { provider: "twilio", accountSid, authToken, fromNumber };
   }
 
+  if (provider === "meta") {
+    const [rawId, rawToken, otpTemplate, otpTemplateLang, hasButton] =
+      await Promise.all([
+        getConfigRow(db, PROVIDER_CONFIG_KEYS.metaPhoneNumberId),
+        getConfigRow(db, PROVIDER_CONFIG_KEYS.metaAccessToken),
+        getConfigRow(db, PROVIDER_CONFIG_KEYS.metaOtpTemplate),
+        getConfigRow(db, PROVIDER_CONFIG_KEYS.metaOtpTemplateLang),
+        getConfigRow(db, PROVIDER_CONFIG_KEYS.metaOtpTemplateHasButton),
+      ]);
+    const phoneNumberId = rawId ? decryptCredential(rawId) : null;
+    const accessToken = rawToken ? decryptCredential(rawToken) : null;
+    if (!phoneNumberId || !accessToken || !otpTemplate) {
+      console.warn("[whatsapp] Meta credentials missing/invalid — falling back to console.");
+      return { provider: "console" };
+    }
+    return {
+      provider: "meta",
+      phoneNumberId,
+      accessToken,
+      otpTemplate,
+      otpTemplateLang: otpTemplateLang || "ar",
+      otpTemplateHasButton: hasButton !== "false",
+      apiVersion: "v23.0",
+    };
+  }
+
   console.warn(`[whatsapp] Unknown provider "${provider}" — falling back to console.`);
   return { provider: "console" };
 }
 
-function getMetaConfigFromEnv(): WhatsAppConfig | null {
-  const phoneNumberId = process.env.META_WA_PHONE_NUMBER_ID;
-  const accessToken = process.env.META_WA_ACCESS_TOKEN;
-  const otpTemplate = process.env.META_WA_OTP_TEMPLATE;
-  if (!phoneNumberId || !accessToken || !otpTemplate) return null;
-  return {
-    provider: "meta",
-    phoneNumberId,
-    accessToken,
-    otpTemplate,
-    otpTemplateLang: process.env.META_WA_OTP_TEMPLATE_LANG || "ar",
-    otpTemplateHasButton: process.env.META_WA_OTP_TEMPLATE_HAS_BUTTON !== "false",
-    apiVersion: process.env.META_WA_API_VERSION || "v23.0",
-  };
-}

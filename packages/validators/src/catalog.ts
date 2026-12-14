@@ -131,7 +131,7 @@ export const importCategoryRowSchema = z.object({
   sortOrder: z.coerce.number().int().min(0).default(0),
 });
 
-export const whatsappProviderSchema = z.enum(["wapilot", "twilio", "console"]);
+export const whatsappProviderSchema = z.enum(["wapilot", "twilio", "meta", "console"]);
 
 export const whatsappSettingsUpdateSchema = z.object({
   provider: whatsappProviderSchema,
@@ -146,6 +146,16 @@ export const whatsappSettingsUpdateSchema = z.object({
       accountSid: z.string().trim().regex(/^AC[a-z0-9]{32}$/),
       authToken: z.string().trim().min(32).max(64),
       fromNumber: z.string().trim().regex(/^\+[1-9]\d{1,14}$/),
+    })
+    .optional(),
+  meta: z
+    .object({
+      // blank secret = keep the saved one
+      phoneNumberId: z.string().trim().regex(/^\d{5,30}$/).or(z.literal("")),
+      accessToken: z.string().trim().max(1000),
+      otpTemplate: z.string().trim().regex(/^[a-z0-9_]{1,512}$/),
+      otpTemplateLang: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),
+      otpTemplateHasButton: z.boolean(),
     })
     .optional(),
 });

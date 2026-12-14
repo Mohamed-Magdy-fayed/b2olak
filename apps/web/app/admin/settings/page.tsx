@@ -20,7 +20,7 @@ import { EntityPageHeader } from "@/features/core/data-table";
 import { useTRPC } from "@/lib/trpc/client";
 import { useAppForm } from "@/components/forms/hooks";
 
-type Provider = "wapilot" | "twilio" | "console";
+type Provider = "wapilot" | "twilio" | "meta" | "console";
 
 // ── General settings ────────────────────────────────────────────────────────
 function GeneralSettingsForm({
@@ -180,11 +180,18 @@ function WhatsappForm({
   initialProvider,
   wapilotConfigured,
   twilioConfigured,
+  meta,
   onSaved,
 }: {
   initialProvider: Provider;
   wapilotConfigured: boolean;
   twilioConfigured: boolean;
+  meta: {
+    configured: boolean;
+    otpTemplate: string;
+    otpTemplateLang: string;
+    otpTemplateHasButton: boolean;
+  };
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
@@ -207,6 +214,11 @@ function WhatsappForm({
       twilioAccountSid: "",
       twilioAuthToken: "",
       twilioFromNumber: "",
+      metaPhoneNumberId: "",
+      metaAccessToken: "",
+      metaOtpTemplate: meta.otpTemplate,
+      metaOtpTemplateLang: meta.otpTemplateLang,
+      metaOtpTemplateHasButton: meta.otpTemplateHasButton,
     },
     onSubmit: async ({ value }) => {
       await updateWhatsapp.mutateAsync({
@@ -230,6 +242,16 @@ function WhatsappForm({
                 fromNumber: value.twilioFromNumber,
               }
             : undefined,
+        meta:
+          value.provider === "meta"
+            ? {
+                phoneNumberId: value.metaPhoneNumberId,
+                accessToken: value.metaAccessToken,
+                otpTemplate: value.metaOtpTemplate,
+                otpTemplateLang: value.metaOtpTemplateLang,
+                otpTemplateHasButton: value.metaOtpTemplateHasButton,
+              }
+            : undefined,
       });
     },
   });
@@ -240,6 +262,7 @@ function WhatsappForm({
     { value: "console", label: String(t("admin.settings.providerConsole")) },
     { value: "wapilot", label: String(t("admin.settings.providerWapilot")) },
     { value: "twilio", label: String(t("admin.settings.providerTwilio")) },
+    { value: "meta", label: String(t("admin.settings.providerMeta")) },
   ];
 
   return (
@@ -283,6 +306,14 @@ function WhatsappForm({
                 <span className="text-muted-foreground text-sm">Twilio</span>
                 <Badge variant={twilioConfigured ? "default" : "secondary"}>
                   {twilioConfigured
+                    ? String(t("admin.settings.credentialConfigured"))
+                    : String(t("admin.settings.credentialNotConfigured"))}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground text-sm">Meta</span>
+                <Badge variant={meta.configured ? "default" : "secondary"}>
+                  {meta.configured
                     ? String(t("admin.settings.credentialConfigured"))
                     : String(t("admin.settings.credentialNotConfigured"))}
                 </Badge>
@@ -338,6 +369,52 @@ function WhatsappForm({
                     label={String(t("admin.settings.twilioFromNumber"))}
                     className="text-start"
                     placeholder="+14155238886"
+                  />
+                )}
+              </form.AppField>
+            </div>
+          )}
+
+          {/* Meta WhatsApp Cloud API inputs */}
+          {provider === "meta" && (
+            <div className="space-y-4">
+              <form.AppField name="metaPhoneNumberId">
+                {(field) => (
+                  <field.StringField
+                    label={String(t("admin.settings.metaPhoneNumberId"))}
+                    description={String(t("admin.settings.credentialUpdateHint"))}
+                    className="text-start"
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="metaAccessToken">
+                {(field) => (
+                  <field.PasswordField
+                    label={String(t("admin.settings.metaAccessToken"))}
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="metaOtpTemplate">
+                {(field) => (
+                  <field.StringField
+                    label={String(t("admin.settings.metaOtpTemplate"))}
+                    className="text-start"
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="metaOtpTemplateLang">
+                {(field) => (
+                  <field.StringField
+                    label={String(t("admin.settings.metaOtpTemplateLang"))}
+                    className="text-start"
+                    placeholder="ar"
+                  />
+                )}
+              </form.AppField>
+              <form.AppField name="metaOtpTemplateHasButton">
+                {(field) => (
+                  <field.BooleanField
+                    label={String(t("admin.settings.metaOtpTemplateHasButton"))}
                   />
                 )}
               </form.AppField>
@@ -475,6 +552,7 @@ export default function AdminSettingsPage() {
           initialProvider={waData.provider ?? "console"}
           wapilotConfigured={waData.credentials.wapilot.configured ?? false}
           twilioConfigured={waData.credentials.twilio.configured ?? false}
+          meta={waData.credentials.meta}
           onSaved={() =>
             void queryClient.invalidateQueries({ queryKey: waOptions.queryKey })
           }

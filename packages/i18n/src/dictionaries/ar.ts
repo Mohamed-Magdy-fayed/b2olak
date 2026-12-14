@@ -730,6 +730,12 @@ const ar = {
       twilioAccountSid: "Account SID",
       twilioAuthToken: "Auth token",
       twilioFromNumber: "رقم المرسل",
+      providerMeta: "Meta WhatsApp Cloud API",
+      metaPhoneNumberId: "معرّف رقم الهاتف",
+      metaAccessToken: "رمز الوصول",
+      metaOtpTemplate: "اسم قالب كود الدخول",
+      metaOtpTemplateLang: "كود لغة القالب",
+      metaOtpTemplateHasButton: "القالب فيه زرار نسخ الكود",
       whatsappSaved: "تم حفظ إعدادات واتساب.",
       storeLinks: "روابط متاجر التطبيقات",
       storeLinksHint:
