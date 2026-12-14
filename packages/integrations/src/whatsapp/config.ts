@@ -8,7 +8,7 @@ import { ProviderConfigTable } from "@workspace/db/schemas/system/provider-confi
 import { decryptCredential } from "./crypto";
 import type { MetaWhatsAppConfig } from "./meta";
 
-export type WhatsAppProvider = "wapilot" | "twilio" | "meta" | "console";
+export type WhatsAppProvider = "wapilot" | "twilio" | "console";
 
 export type WhatsAppConfig =
   | { provider: "wapilot"; instanceId: string; token: string }
