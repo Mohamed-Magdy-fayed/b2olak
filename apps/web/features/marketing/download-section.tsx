@@ -16,7 +16,8 @@ export async function DownloadSection({
   appStoreUrl,
 }: DownloadSectionProps) {
   const { t } = await getT();
-  const bothSet = Boolean(playStoreUrl && appStoreUrl);
+  // Android is live; iPhone falls back to /ios-coming-soon inside the buttons.
+  const anySet = Boolean(playStoreUrl || appStoreUrl);
 
   return (
     <section id="download" className="bg-primary py-16">
@@ -28,7 +29,7 @@ export async function DownloadSection({
           {t("landing.cta.body")}
         </p>
 
-        {bothSet ? (
+        {anySet ? (
           <DownloadButtons
             playStoreUrl={playStoreUrl}
             appStoreUrl={appStoreUrl}

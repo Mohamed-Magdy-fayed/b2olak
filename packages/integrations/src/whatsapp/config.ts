@@ -6,8 +6,9 @@ import type { Db } from "@workspace/db/client";
 import { ProviderConfigTable } from "@workspace/db/schemas/system/provider-config";
 
 import { decryptCredential } from "./crypto";
+import type { MetaWhatsAppConfig } from "./meta";
 
-export type WhatsAppProvider = "wapilot" | "twilio" | "console";
+export type WhatsAppProvider = "wapilot" | "twilio" | "meta" | "console";
 
 export type WhatsAppConfig =
   | { provider: "wapilot"; instanceId: string; token: string }
@@ -17,6 +18,7 @@ export type WhatsAppConfig =
       authToken: string;
       fromNumber: string;
     }
+  | ({ provider: "meta" } & MetaWhatsAppConfig)
   | { provider: "console" };
 
 export const PROVIDER_CONFIG_KEYS = {
@@ -41,6 +43,14 @@ async function getConfigRow(db: Db, key: string): Promise<string | null> {
  * Final fallback: console mode in non-production; throws in production.
  */
 export async function getWhatsAppConfig(db: Db): Promise<WhatsAppConfig> {
+  // WHATSAPP_PROVIDER=meta (env) wins over the admin setting, so the Cloud API
+  // can be switched on from Vercel without an admin UI change.
+  if (process.env.WHATSAPP_PROVIDER === "meta") {
+    const meta = getMetaConfigFromEnv();
+    if (meta) return meta;
+    console.warn("[whatsapp] WHATSAPP_PROVIDER=meta but META_WA_* env vars are incomplete — using admin setting.");
+  }
+
   const provider = await getConfigRow(db, PROVIDER_CONFIG_KEYS.whatsappProvider);
 
   if (!provider) {
@@ -102,4 +112,20 @@ export async function getWhatsAppConfig(db: Db): Promise<WhatsAppConfig> {
 
   console.warn(`[whatsapp] Unknown provider "${provider}" — falling back to console.`);
   return { provider: "console" };
+}
+
+function getMetaConfigFromEnv(): WhatsAppConfig | null {
+  const phoneNumberId = process.env.META_WA_PHONE_NUMBER_ID;
+  const accessToken = process.env.META_WA_ACCESS_TOKEN;
+  const otpTemplate = process.env.META_WA_OTP_TEMPLATE;
+  if (!phoneNumberId || !accessToken || !otpTemplate) return null;
+  return {
+    provider: "meta",
+    phoneNumberId,
+    accessToken,
+    otpTemplate,
+    otpTemplateLang: process.env.META_WA_OTP_TEMPLATE_LANG || "ar",
+    otpTemplateHasButton: process.env.META_WA_OTP_TEMPLATE_HAS_BUTTON !== "false",
+    apiVersion: process.env.META_WA_API_VERSION || "v23.0",
+  };
 }

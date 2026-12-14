@@ -3,6 +3,7 @@ import "server-only";
 import { db } from "@workspace/db/client";
 
 import { getWhatsAppConfig, type WhatsAppConfig } from "./config";
+import { sendMetaOtp, sendMetaText } from "./meta";
 import { sendTwilioText } from "./twilio";
 import { sendText } from "./wapilot";
 
@@ -25,6 +26,8 @@ export async function sendWhatsAppMessage(
   phoneE164: string,
   text: string,
   context?: string,
+  /** Set for sign-in codes: template providers (Meta) send the code by template. */
+  otpCode?: string,
 ): Promise<void> {
   const preview = text.length > 60 ? `${text.slice(0, 60)}…` : text;
   console.info(
@@ -36,6 +39,12 @@ export async function sendWhatsAppMessage(
       token: config.token,
       params: { chat_id: phoneToChatId(phoneE164), text },
     });
+    return;
+  }
+
+  if (config.provider === "meta") {
+    if (otpCode) await sendMetaOtp(config, phoneE164, otpCode);
+    else await sendMetaText(config, phoneE164, text);
     return;
   }
 

@@ -566,6 +566,9 @@ const en = {
       orderOnWeb: "or order on the web now",
       androidAria: "Download ba2olak for Android on Google Play",
       iosAria: "Download ba2olak for iPhone on the App Store",
+      iosSoonTitle: "The iPhone app is coming soon",
+      iosSoonBody:
+        "We're finishing the iPhone version now. Leave your WhatsApp number and we'll send you the link the day it's out. Until then, you can order on the web.",
     },
     footer: {
       privacy: "Privacy policy",

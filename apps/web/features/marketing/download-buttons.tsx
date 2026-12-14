@@ -40,7 +40,7 @@ export function DownloadButtons({
         {t("landing.hero.ctaAndroid")}
       </a>
       <a
-        href={appStoreUrl ?? "#download"}
+        href={appStoreUrl ?? "/ios-coming-soon"}
         className={btnClass}
         target={appStoreUrl ? "_blank" : undefined}
         rel={appStoreUrl ? "noopener noreferrer" : undefined}

@@ -26,6 +26,7 @@ import {
   type CatalogItemForCart,
 } from "@/lib/cart-store";
 import { useTranslation } from "@/lib/i18n";
+import { useSignedIn } from "@/lib/auth-gate";
 import { useTRPC } from "@/lib/trpc";
 import { itemDisplayName, unitAvgPriceHint } from "./item-utils";
 
@@ -153,9 +154,11 @@ export function QuantityUnitPicker({
   // "Add to Order #N instead" only makes sense in the default cart-writing
   // mode — order-editing callers (order-line edit, ItemPickerModal's swap)
   // already pass an override, so this never doubles up with their own flow.
+  const signedIn = useSignedIn();
   const { data: editableOrder } = useQuery({
     ...trpc.orders.myEditableOrder.queryOptions(),
-    enabled: !onConfirmOverride,
+    // guests have no orders; asking anyway just logs UNAUTHORIZED server-side
+    enabled: !onConfirmOverride && signedIn === true,
   });
   const addToOrder = useMutation(
     trpc.orders.addItem.mutationOptions({

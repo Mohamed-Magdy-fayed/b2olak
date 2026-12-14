@@ -105,6 +105,7 @@ export const authRouter = createTRPCRouter({
           input.phone,
           otpMessage(code),
           "otp:signin",
+          code,
         );
       }
 
@@ -289,6 +290,7 @@ export const authRouter = createTRPCRouter({
         input.phone,
         otpMessage(code),
         "otp:self",
+        code,
       );
 
       return { ok: true as const };

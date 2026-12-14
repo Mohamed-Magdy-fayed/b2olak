@@ -24,11 +24,14 @@ export async function comparePasswords({
   hashedPassword: string;
 }) {
   const inputHashedPassword = await hashPassword(password, salt);
+  const input = Buffer.from(inputHashedPassword, "hex");
+  const stored = Buffer.from(hashedPassword, "hex");
 
-  return crypto.timingSafeEqual(
-    Buffer.from(inputHashedPassword, "hex"),
-    Buffer.from(hashedPassword, "hex"),
-  );
+  // timingSafeEqual throws on unequal lengths; a malformed stored hash must
+  // fail the sign-in, not crash the page.
+  if (input.length !== stored.length) return false;
+
+  return crypto.timingSafeEqual(input, stored);
 }
 
 export function generateSalt() {
