@@ -22,6 +22,7 @@ import {
 import { UserDevicesTable } from "@workspace/db/schemas/auth/user-devices";
 import { UserPasskeysTable } from "@workspace/db/schemas/auth/user-passkeys";
 import { UserTokensTable } from "@workspace/db/schemas/auth/user-tokens";
+import type { Db } from "@workspace/db/client";
 import { UsersTable } from "@workspace/db/schemas/auth/users";
 import { inngest } from "@workspace/integrations/inngest/client";
 import { getWhatsAppConfig } from "@workspace/integrations/whatsapp/config";
@@ -44,7 +45,10 @@ import {
   createTRPCRouter,
   protectedProcedure,
 } from "../init";
-import { sendOtpOwnerCopy } from "../lib/otp-owner-copy";
+import {
+  type OtpOwnerCopyStatus,
+  sendOtpOwnerCopy,
+} from "../lib/otp-owner-copy";
 import { enforceRateLimit, ipFromHeaders } from "../ratelimit";
 
 function sha256(value: string): string {
@@ -53,6 +57,30 @@ function sha256(value: string): string {
 
 function otpMessage(code: string) {
   return `ba2olak: ${code} is your sign-in code.\nValid for 10 minutes. Never share it.`;
+}
+
+/**
+ * Sends the code to the customer. When the owner already has a copy to pass
+ * on, a failed customer send (e.g. no approved Meta template) is logged and
+ * the sign-in goes on to the code step instead of showing an error.
+ */
+async function sendCodeToCustomer(
+  db: Db,
+  phone: string,
+  code: string,
+  context: string,
+  ownerCopy: OtpOwnerCopyStatus,
+) {
+  try {
+    const whatsappConfig = await getWhatsAppConfig(db);
+    await sendWhatsAppMessage(whatsappConfig, phone, otpMessage(code), context, code);
+  } catch (error) {
+    if (ownerCopy !== "sent") throw error;
+    console.warn(
+      `[otp] customer send failed, owner has the code [${context}]:`,
+      error instanceof Error ? error.message : error,
+    );
+  }
 }
 
 function toSessionUser(user: typeof UsersTable.$inferSelect): SessionUser {
@@ -100,19 +128,12 @@ export const authRouter = createTRPCRouter({
       // Suspended accounts get the same generic response but no OTP.
       if (user && user.status === "active") {
         const code = await createOtp(ctx.db, user.id);
-        await sendOtpOwnerCopy(ctx.db, {
+        const ownerCopy = await sendOtpOwnerCopy(ctx.db, {
           phone: input.phone,
           code,
           context: "sign-in",
         });
-        const whatsappConfig = await getWhatsAppConfig(ctx.db);
-        await sendWhatsAppMessage(
-          whatsappConfig,
-          input.phone,
-          otpMessage(code),
-          "otp:signin",
-          code,
-        );
+        await sendCodeToCustomer(ctx.db, input.phone, code, "otp:signin", ownerCopy);
       }
 
       return { ok: true as const };
@@ -290,19 +311,12 @@ export const authRouter = createTRPCRouter({
       }
 
       const code = await createOtp(ctx.db, ctx.session.user.id);
-      await sendOtpOwnerCopy(ctx.db, {
+      const ownerCopy = await sendOtpOwnerCopy(ctx.db, {
         phone: input.phone,
         code,
         context: "phone link",
       });
-      const whatsappConfig = await getWhatsAppConfig(ctx.db);
-      await sendWhatsAppMessage(
-        whatsappConfig,
-        input.phone,
-        otpMessage(code),
-        "otp:self",
-        code,
-      );
+      await sendCodeToCustomer(ctx.db, input.phone, code, "otp:self", ownerCopy);
 
       return { ok: true as const };
     }),
