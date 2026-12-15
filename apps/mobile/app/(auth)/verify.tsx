@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AppState, Linking, Text, View } from "react-native"
+import { AppState, Text, View } from "react-native"
 import { router, useLocalSearchParams, type Href } from "expo-router"
 import { useMutation } from "@tanstack/react-query"
 
 import { otpCodeSchema } from "@workspace/validators/auth"
-import { codeRequestLink } from "@workspace/validators/whatsapp-code"
 
 import { BiometricEnableSheet } from "@/components/biometric-enable-sheet"
 import { Button } from "@/components/ui/button"
@@ -35,20 +34,13 @@ type PendingUser = {
 
 const RESEND_COOLDOWN_SECONDS = 60
 
-/** The business number customers message for a code (docs/06-security.md §2a). */
-const CODE_NUMBER =
-  process.env.EXPO_PUBLIC_WHATSAPP_CODE_NUMBER ?? "201271741743"
-
 export default function VerifyScreen() {
   const trpc = useTRPC()
-  const { t, locale } = useTranslation()
-  const { phone, returnTo, via } = useLocalSearchParams<{
+  const { t } = useTranslation()
+  const { phone, returnTo } = useLocalSearchParams<{
     phone: string
     returnTo?: string
-    /** "whatsapp": the customer messages us for the code instead. */
-    via?: string
   }>()
-  const viaWhatsapp = via === "whatsapp"
   const [error, setError] = useState<string | null>(null)
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS)
   const [pendingDest, setPendingDest] = useState<Dest | null>(null)
@@ -206,9 +198,7 @@ export default function VerifyScreen() {
                   {t("mobile.welcomeTitle")}
                 </Text>
                 <Text className="text-center text-base text-muted-foreground">
-                  {viaWhatsapp
-                    ? t("auth.whatsappCodeHint", { phone })
-                    : t("mobile.codeSentTo", { phone })}
+                  {t("mobile.codeSentTo", { phone })}
                 </Text>
               </View>
 
@@ -246,31 +236,16 @@ export default function VerifyScreen() {
                   loading={verify.isPending}
                   onPress={() => void form.handleSubmit()}
                 />
-                {viaWhatsapp ? (
-                  <Button
-                    variant="ghost"
-                    label={t("auth.openWhatsappAgain")}
-                    onPress={() =>
-                      void Linking.openURL(
-                        codeRequestLink(
-                          CODE_NUMBER,
-                          locale === "en" ? "en" : "ar"
-                        )
-                      )
-                    }
-                  />
-                ) : (
-                  <Button
-                    variant="ghost"
-                    label={
-                      cooldown > 0
-                        ? t("mobile.resendIn", { seconds: String(cooldown) })
-                        : t("mobile.resend")
-                    }
-                    disabled={cooldown > 0 || resend.isPending}
-                    onPress={() => resend.mutate({ phone })}
-                  />
-                )}
+                <Button
+                  variant="ghost"
+                  label={
+                    cooldown > 0
+                      ? t("mobile.resendIn", { seconds: String(cooldown) })
+                      : t("mobile.resend")
+                  }
+                  disabled={cooldown > 0 || resend.isPending}
+                  onPress={() => resend.mutate({ phone })}
+                />
               </View>
             </View>
           </DismissKeyboard>

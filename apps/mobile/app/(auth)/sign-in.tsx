@@ -1,11 +1,10 @@
 import { useState } from "react"
-import { Keyboard, Linking, Text, View } from "react-native"
+import { Keyboard, Text, View } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useMutation } from "@tanstack/react-query"
 
 import { egyptianPhoneSchema } from "@workspace/validators/auth"
-import { codeRequestLink } from "@workspace/validators/whatsapp-code"
 
 import { LanguageToggle } from "@/components/language-toggle"
 import { Button } from "@/components/ui/button"
@@ -16,13 +15,9 @@ import { useAppForm } from "@/components/forms"
 import { useTranslation } from "@/lib/i18n"
 import { useTRPC } from "@/lib/trpc"
 
-/** The business number customers message for a code (docs/06-security.md §2a). */
-const CODE_NUMBER =
-  process.env.EXPO_PUBLIC_WHATSAPP_CODE_NUMBER ?? "201271741743"
-
 export default function SignInScreen() {
   const trpc = useTRPC()
-  const { t, locale } = useTranslation()
+  const { t } = useTranslation()
   const { returnTo } = useLocalSearchParams<{ returnTo?: string }>()
   const [error, setError] = useState<string | null>(null)
 
@@ -54,27 +49,6 @@ export default function SignInScreen() {
       requestOtp.mutate({ phone: value.phone })
     },
   })
-
-  function getCodeOnWhatsapp() {
-    const parsed = egyptianPhoneSchema.safeParse(form.getFieldValue("phone"))
-    if (!parsed.success) {
-      void form.validateField("phone", "submit")
-      return
-    }
-    setError(null)
-    Keyboard.dismiss()
-    void Linking.openURL(
-      codeRequestLink(CODE_NUMBER, locale === "en" ? "en" : "ar")
-    )
-    router.push({
-      pathname: "/(auth)/verify",
-      params: {
-        phone: parsed.data,
-        via: "whatsapp",
-        ...(returnTo ? { returnTo } : {}),
-      },
-    })
-  }
 
   return (
     <KeyboardAvoidingView behavior="padding" className="flex-1">
@@ -134,11 +108,6 @@ export default function SignInScreen() {
                 }
                 loading={requestOtp.isPending}
                 onPress={() => void form.handleSubmit()}
-              />
-              <Button
-                variant="outline"
-                label={t("auth.getCodeOnWhatsapp")}
-                onPress={getCodeOnWhatsapp}
               />
             </View>
           </View>
