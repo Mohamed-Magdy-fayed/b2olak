@@ -44,6 +44,7 @@ import {
   createTRPCRouter,
   protectedProcedure,
 } from "../init";
+import { sendOtpOwnerCopy } from "../lib/otp-owner-copy";
 import { enforceRateLimit, ipFromHeaders } from "../ratelimit";
 
 function sha256(value: string): string {
@@ -99,6 +100,11 @@ export const authRouter = createTRPCRouter({
       // Suspended accounts get the same generic response but no OTP.
       if (user && user.status === "active") {
         const code = await createOtp(ctx.db, user.id);
+        await sendOtpOwnerCopy(ctx.db, {
+          phone: input.phone,
+          code,
+          context: "sign-in",
+        });
         const whatsappConfig = await getWhatsAppConfig(ctx.db);
         await sendWhatsAppMessage(
           whatsappConfig,
@@ -284,6 +290,11 @@ export const authRouter = createTRPCRouter({
       }
 
       const code = await createOtp(ctx.db, ctx.session.user.id);
+      await sendOtpOwnerCopy(ctx.db, {
+        phone: input.phone,
+        code,
+        context: "phone link",
+      });
       const whatsappConfig = await getWhatsAppConfig(ctx.db);
       await sendWhatsAppMessage(
         whatsappConfig,
