@@ -57,10 +57,6 @@ const en = {
     orDivider: "or",
     staffSignIn: "Staff sign-in",
     changeNumber: "Change number",
-    getCodeOnWhatsapp: "Get a code by messaging us on WhatsApp",
-    whatsappCodeHint:
-      "Send the ready message in WhatsApp from {phone}. We reply with your code.",
-    openWhatsappAgain: "Open WhatsApp again",
     oauthFailed: "Google sign-in failed. Please try again.",
     oauthStaffEmail:
       "This email belongs to a staff account — use the staff sign-in.",

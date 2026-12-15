@@ -43,32 +43,6 @@ async function getConfigRow(db: Db, key: string): Promise<string | null> {
 }
 
 /**
- * The Meta Cloud API sender, whichever provider is active for outbound
- * messages. Replies to customers who messaged the business number first
- * must go out through that same number, so they always use Meta. Null when
- * the phone number ID or access token is not saved or cannot be decrypted.
- */
-export async function getMetaSenderConfig(
-  db: Db,
-): Promise<MetaWhatsAppConfig | null> {
-  const [rawId, rawToken] = await Promise.all([
-    getConfigRow(db, PROVIDER_CONFIG_KEYS.metaPhoneNumberId),
-    getConfigRow(db, PROVIDER_CONFIG_KEYS.metaAccessToken),
-  ]);
-  const phoneNumberId = rawId ? decryptCredential(rawId) : null;
-  const accessToken = rawToken ? decryptCredential(rawToken) : null;
-  if (!phoneNumberId || !accessToken) return null;
-  return {
-    phoneNumberId,
-    accessToken,
-    apiVersion: "v23.0",
-    otpTemplate: "",
-    otpTemplateLang: "ar",
-    otpTemplateHasButton: false,
-  };
-}
-
-/**
  * Loads the active WhatsApp provider config from the DB.
  * Falls back to WAPILOT_* env vars if no DB setting exists (backward compat).
  * Final fallback: console mode in non-production; throws in production.

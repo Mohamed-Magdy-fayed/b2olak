@@ -44,7 +44,6 @@ import {
   createTRPCRouter,
   protectedProcedure,
 } from "../init";
-import { findOrCreateCustomerByPhone } from "../lib/whatsapp-code";
 import { enforceRateLimit, ipFromHeaders } from "../ratelimit";
 
 function sha256(value: string): string {
@@ -77,11 +76,25 @@ export const authRouter = createTRPCRouter({
       await enforceRateLimit("otp-send", input.phone, 3, "15 m");
       await enforceRateLimit("otp-send-ip", ipFromHeaders(ctx.headers), 10, "15 m");
 
-      const user = await findOrCreateCustomerByPhone(
-        ctx.db,
-        input.phone,
-        ctx.locale,
-      );
+      let user = await ctx.db.query.UsersTable.findFirst({
+        where: and(
+          eq(UsersTable.phone, input.phone),
+          isNull(UsersTable.deletedAt),
+        ),
+      });
+
+      if (!user) {
+        const [created] = await ctx.db
+          .insert(UsersTable)
+          .values({
+            phone: input.phone,
+            role: "customer",
+            preferredLocale: ctx.locale,
+            createdBy: "self-signup",
+          })
+          .returning();
+        user = created;
+      }
 
       // Suspended accounts get the same generic response but no OTP.
       if (user && user.status === "active") {

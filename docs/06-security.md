@@ -34,33 +34,12 @@ hardening afterthought. This doc is the checklist audited in Phase 9.
   `order_status_events` with actor.
 - Logs never contain OTPs, session ids, or full phone numbers (mask to last 4 digits).
 
-## 2a. "Message us first" sign-in codes
-
-Meta does not approve sign-in (authentication) templates for an unverified
-business, so a customer can also get a code by messaging the business number.
-
-- The sign-in page opens `wa.me/<number>` with "كود بقولك" or "b2olak code"
-  prefilled (`packages/validators/src/whatsapp-code.ts`).
-- Gateling's Meta webhook receives every message for the number. Messages that
-  start with one of those phrases are forwarded to
-  `POST /api/whatsapp/code-requests`, signed with `WHATSAPP_FORWARD_SECRET`
-  (HMAC-SHA256, `x-gateling-signature: sha256=<hex>`); everything else stays
-  with the Gateling assistant.
-- The code goes to the sender Meta reports (`from`), never a number in the text,
-  as a free-form reply inside the 24-hour window (no template, no charge).
-  Only Egyptian mobiles get a code; others get a short "not supported" reply.
-- One code per WhatsApp message id (Redis, 24 h); requests older than 10
-  minutes are ignored; suspended accounts get nothing.
-- Replies always use the saved Meta phone number ID and token, whichever
-  provider is active for outbound messages.
-
 ## 3. Rate limits (Upstash @upstash/ratelimit, sliding window)
 
 | Endpoint | Limit | Key |
 |---|---|---|
 | auth.requestOtp | 3 / 15 min | phone AND ip |
 | auth.verifyOtp | 10 / 15 min | phone |
-| WhatsApp code request (§2a) | 3 / 15 min and 8 / 24 h | sender number |
 | auth.signInPassword | 5 / min | ip + email |
 | items.create | 10 / hour | userId |
 | orders.place | 5 / hour | userId |
